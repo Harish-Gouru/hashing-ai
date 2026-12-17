@@ -8,18 +8,27 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hashing"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   backend:
     image: python:3.13
     working_dir: /app
     environment:
+      DATABASE_URL: postgresql://postgres:devpass@db:5432/hashing
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./backend:/app
       - backend_venv:/app/.venv
-    command: sh -c "pip install 'fastapi[standard]' && uvicorn main:app --host 0.0.0.0 --reload"
+    command: sh -c "pip install -r requirements.txt && uvicorn main:app --host 0.0.0.0 --reload"
+    depends_on:
+      db:
+        condition: service_healthy
 
   frontend:
     image: node:24
