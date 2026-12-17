@@ -1,15 +1,62 @@
 "use client";
 
 import { useActionState } from "react";
-import { ask, type AskState } from "./actions";
+import { ask, type AskState, type Source } from "./actions";
 
 const start: AskState = {
   question: "",
   answer: "",
-  found: false,
   sources: [],
   error: "",
 };
+
+function SourceDetails({ source }: { source: Source }) {
+  if (source.type === "document") {
+    return (
+      <details className="mt-3 text-sm text-slate-700">
+        <summary className="cursor-pointer">
+          Source: {source.file_name}, page {source.page_number}
+        </summary>
+        <p className="mt-2 whitespace-pre-line rounded-md bg-slate-100 p-3">
+          {source.content}
+        </p>
+      </details>
+    );
+  }
+  return (
+    <details className="mt-3 text-sm text-slate-700">
+      <summary className="cursor-pointer">Source: company database</summary>
+      <pre className="mt-2 whitespace-pre-wrap break-words rounded-md bg-slate-100 p-3">
+        {source.sql}
+      </pre>
+      <div className="mt-2 max-h-64 overflow-auto">
+        <table className="w-full text-left">
+          <thead>
+            <tr>
+              {source.columns.map((column, index) => (
+                <th key={index} className="border-b border-slate-300 py-1 pr-4">
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {source.rows.map((row, rowIndex) => (
+              <tr key={rowIndex}>
+                {row.map((value, index) => (
+                  <td key={index} className="border-b border-slate-200 py-1 pr-4">
+                    {value}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {source.more_rows && <p className="mt-1">Only the first rows are shown.</p>}
+    </details>
+  );
+}
 
 export default function AskForm() {
   const [state, formAction, isPending] = useActionState(ask, start);
@@ -21,7 +68,7 @@ export default function AskForm() {
           htmlFor="question"
           className="block text-sm font-medium text-slate-700"
         >
-          Ask about company documents
+          Ask about company documents or data
         </label>
         <div className="mt-1 flex gap-2">
           <input
@@ -51,18 +98,8 @@ export default function AskForm() {
           <article className="mt-4 rounded-lg border border-slate-200 bg-white p-5">
             <p className="text-sm text-slate-600">{state.question}</p>
             <p className="mt-2 text-lg text-slate-900">{state.answer}</p>
-            {state.sources.map((source) => (
-              <details
-                key={`${source.file_name}-${source.page_number}-${source.content}`}
-                className="mt-3 text-sm text-slate-700"
-              >
-                <summary className="cursor-pointer">
-                  Source: {source.file_name}, page {source.page_number}
-                </summary>
-                <p className="mt-2 whitespace-pre-line rounded-md bg-slate-100 p-3">
-                  {source.content}
-                </p>
-              </details>
+            {state.sources.map((source, index) => (
+              <SourceDetails key={index} source={source} />
             ))}
           </article>
         )}

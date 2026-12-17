@@ -19,6 +19,7 @@ services:
     working_dir: /app
     environment:
       DATABASE_URL: postgresql://postgres:devpass@db:5432/hashing
+      COMPANY_DATABASE_URL: postgresql://company_reader:readonly@db:5432/hashing
       JWT_SECRET: ${JWT_SECRET:?Run "python make_env.py" first}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
@@ -28,6 +29,7 @@ services:
     volumes:
       - ./backend:/app
       - backend_venv:/app/.venv
+      - ./evals:/evals:ro
     command: sh -c "pip install -r requirements.txt && uvicorn main:app --host 0.0.0.0 --reload"
     depends_on:
       db:

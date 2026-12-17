@@ -1,14 +1,17 @@
 from contextlib import asynccontextmanager
+from pathlib import PurePosixPath
+from typing import Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Form, HTTPException, UploadFile
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
-from ai import AIError, write_answer
+from ai import AIError
 from auth import check_login, create_token, get_current_user, require_admin
 from db import create_tables, get_connection
-from documents import search_documents
+from documents import DocumentError, list_documents, save_document
+from questions import answer_question
 
 
 @asynccontextmanager
@@ -18,6 +21,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Hashing.AI", lifespan=lifespan)
+
+
+MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 
 
 class LoginRequest(BaseModel):
@@ -61,32 +67,35 @@ def list_users(admin: dict = Depends(require_admin)):
         ).fetchall()
 
 
-NOT_FOUND = "I could not find this in the documents you can access."
+@app.get("/admin/documents")
+def get_documents(admin: dict = Depends(require_admin)):
+    return list_documents()
+
+
+@app.post("/admin/documents")
+def upload_document(
+    file: UploadFile,
+    access_role: Literal["employee", "admin"] = Form(),
+    admin: dict = Depends(require_admin),
+):
+    file_name = PurePosixPath((file.filename or "").replace("\\", "/")).name
+    if not file_name.lower().endswith(".pdf") or len(file_name) > 150:
+        raise HTTPException(status_code=400, detail="Please choose a PDF file.")
+    data = file.file.read(MAX_FILE_SIZE + 1)
+    if len(data) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=400, detail="The file is bigger than 5 MB.")
+    try:
+        result = save_document(file_name, data, access_role)
+    except DocumentError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except AIError as error:
+        raise HTTPException(status_code=503, detail=str(error))
+    return {"file_name": file_name, "result": result}
 
 
 @app.post("/ask")
 def ask(data: AskRequest, user: dict = Depends(get_current_user)):
     try:
-        sources = search_documents(data.question, user["role"])
-        if not sources:
-            return {"found": False, "answer": NOT_FOUND, "sources": []}
-        result = write_answer(data.question, sources)
+        return answer_question(data.question, user["role"])
     except AIError as error:
         raise HTTPException(status_code=503, detail=str(error))
-
-    # Keep only real source numbers. An answer without a source is not shown.
-    numbers = sorted({n for n in result.source_numbers if 1 <= n <= len(sources)})
-    if not result.found or not numbers:
-        return {"found": False, "answer": NOT_FOUND, "sources": []}
-    return {
-        "found": True,
-        "answer": result.answer,
-        "sources": [
-            {
-                "file_name": sources[n - 1]["file_name"],
-                "page_number": sources[n - 1]["page_number"],
-                "content": sources[n - 1]["content"],
-            }
-            for n in numbers
-        ],
-    }

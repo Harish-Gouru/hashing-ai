@@ -1,17 +1,24 @@
 """Read PDFs, save them in small pieces, and search them."""
 import hashlib
-from pathlib import Path
+from io import BytesIO
 
 from psycopg.rows import dict_row
 from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 from ai import embed_documents, embed_question
 from db import get_connection
 
 CHUNK_SIZE = 800  # characters
+MAX_CHUNKS = 200  # one very big file must not use the full free AI limit
+BATCH_SIZE = 50  # pieces sent to the AI in one request
 
 # Which documents can each role read?
 ALLOWED_DOCUMENTS = {"employee": ["employee"], "admin": ["employee", "admin"]}
+
+
+class DocumentError(Exception):
+    """A problem with a file, with a message that is safe to show."""
 
 
 def make_hash(text: str) -> str:
@@ -36,29 +43,34 @@ def split_text(text: str) -> list[str]:
     return chunks
 
 
-def read_pdf(path: Path) -> list[dict]:
+def read_pdf(data: bytes) -> list[dict]:
     chunks = []
-    for page_number, page in enumerate(PdfReader(path).pages, start=1):
-        for content in split_text(page.extract_text()):
-            chunks.append(
-                {
-                    "page_number": page_number,
-                    "content": content,
-                    "content_hash": make_hash(content),
-                }
-            )
+    try:
+        for page_number, page in enumerate(PdfReader(BytesIO(data)).pages, start=1):
+            for content in split_text(page.extract_text()):
+                chunks.append(
+                    {
+                        "page_number": page_number,
+                        "content": content,
+                        "content_hash": make_hash(content),
+                    }
+                )
+                if len(chunks) > MAX_CHUNKS:
+                    raise DocumentError("This PDF is too long. Use a shorter file.")
+    except (PyPdfError, ValueError, KeyError, TypeError) as error:
+        raise DocumentError("This PDF could not be read.") from error
+    if not chunks:
+        raise DocumentError("No text was found. Is this PDF a scanned image?")
     return chunks
 
 
-def save_document(path: Path, access_role: str) -> str:
+def save_document(file_name: str, data: bytes, access_role: str) -> str:
     """Save one PDF. Returns what happened: 'new', 'updated' or 'no change'."""
-    chunks = read_pdf(path)
-    if not chunks:
-        raise ValueError(f"No text was found in {path.name}.")
+    chunks = read_pdf(data)
 
     with get_connection() as conn:
         old = conn.execute(
-            "SELECT id FROM documents WHERE file_name = %s", (path.name,)
+            "SELECT id FROM documents WHERE file_name = %s", (file_name,)
         ).fetchone()
         if old:
             conn.execute(
@@ -72,7 +84,11 @@ def save_document(path: Path, access_role: str) -> str:
             if [row[0] for row in rows] == [c["content_hash"] for c in chunks]:
                 return "no change"  # Same hashes, so no AI call is needed.
 
-    embeddings = embed_documents(path.stem, [c["content"] for c in chunks])
+    title = file_name.rsplit(".", 1)[0]
+    texts = [c["content"] for c in chunks]
+    embeddings = []
+    for start in range(0, len(texts), BATCH_SIZE):
+        embeddings += embed_documents(title, texts[start : start + BATCH_SIZE])
 
     with get_connection() as conn:
         if old:
@@ -85,7 +101,7 @@ def save_document(path: Path, access_role: str) -> str:
         else:
             document_id = conn.execute(
                 "INSERT INTO documents (file_name, access_role) VALUES (%s, %s) RETURNING id",
-                (path.name, access_role),
+                (file_name, access_role),
             ).fetchone()[0]
         for chunk, embedding in zip(chunks, embeddings, strict=True):
             conn.execute(
@@ -119,4 +135,18 @@ def search_documents(question: str, role: str, limit: int = 4) -> list[dict]:
             LIMIT %s
             """,
             (ALLOWED_DOCUMENTS[role], embedding, limit),
+        ).fetchall()
+
+
+def list_documents() -> list[dict]:
+    with get_connection() as conn:
+        return conn.cursor(row_factory=dict_row).execute(
+            """
+            SELECT documents.id, file_name, version, access_role,
+                   count(chunks.id) AS pieces
+            FROM documents
+            LEFT JOIN chunks ON chunks.document_id = documents.id
+            GROUP BY documents.id
+            ORDER BY file_name
+            """
         ).fetchall()

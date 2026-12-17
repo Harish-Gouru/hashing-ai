@@ -1,8 +1,10 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { BACKEND_URL, COOKIE_NAME } from "@/lib/backend";
+import { callBackend } from "@/lib/session";
 
 export type LoginState = { error: string };
 
@@ -46,12 +48,27 @@ export async function logout() {
   redirect("/login");
 }
 
-export type Source = { file_name: string; page_number: number; content: string };
+const NOT_RUNNING = "The backend is not running. Try again in a moment.";
+const UNKNOWN_ERROR = "Something went wrong. Please try again.";
+
+export type Source =
+  | {
+      type: "document";
+      file_name: string;
+      page_number: number;
+      content: string;
+    }
+  | {
+      type: "database";
+      sql: string;
+      columns: string[];
+      rows: string[][];
+      more_rows: boolean;
+    };
 
 export type AskState = {
   question: string;
   answer: string;
-  found: boolean;
   sources: Source[];
   error: string;
 };
@@ -61,33 +78,62 @@ export async function ask(
   formData: FormData,
 ): Promise<AskState> {
   const question = String(formData.get("question") ?? "").trim();
-  const empty = { question, answer: "", found: false, sources: [] };
-  const token = (await cookies()).get(COOKIE_NAME)?.value;
-  if (!token) redirect("/login");
-
+  const empty = { question, answer: "", sources: [] };
   let res: Response;
   try {
-    res = await fetch(`${BACKEND_URL}/ask`, {
+    res = await callBackend("/ask", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question }),
-      cache: "no-store",
     });
-  } catch {
-    return { ...empty, error: "The backend is not running. Try again soon." };
+  } catch (error) {
+    unstable_rethrow(error); // let the redirect to the login page work
+    return { ...empty, error: NOT_RUNNING };
   }
 
-  if (res.status === 401) redirect("/login");
   if (res.status === 422) {
     return { ...empty, error: "Write a question with 3 to 500 characters." };
   }
   const data = await res.json().catch(() => null);
-  if (res.status === 503 && data?.detail) return { ...empty, error: data.detail };
   if (!res.ok || !data) {
-    return { ...empty, error: "Something went wrong. Please try again." };
+    const message = res.status === 503 ? data?.detail : null;
+    return { ...empty, error: message ?? UNKNOWN_ERROR };
   }
-  return { question, error: "", ...data };
+  return { question, answer: data.answer, sources: data.sources, error: "" };
+}
+
+export type UploadState = { message: string; error: string };
+
+export async function uploadDocument(
+  _previous: UploadState,
+  formData: FormData,
+): Promise<UploadState> {
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { message: "", error: "Please choose a PDF file." };
+  }
+  const body = new FormData();
+  body.set("file", file, file.name);
+  body.set("access_role", String(formData.get("access_role")));
+
+  let res: Response;
+  try {
+    res = await callBackend("/admin/documents", { method: "POST", body });
+  } catch (error) {
+    unstable_rethrow(error); // let the redirect to the login page work
+    return { message: "", error: NOT_RUNNING };
+  }
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) {
+    const canShow = [400, 403, 503].includes(res.status);
+    return { message: "", error: (canShow && data?.detail) || UNKNOWN_ERROR };
+  }
+  revalidatePath("/documents");
+  const messages: Record<string, string> = {
+    new: "was added.",
+    updated: "was updated to a new version.",
+    "no change": "is already up to date.",
+  };
+  return { message: `${data.file_name} ${messages[data.result]}`, error: "" };
 }

@@ -13,7 +13,8 @@ def main():
     create_tables()
     files = json.loads((FOLDER / "documents.json").read_text(encoding="utf-8"))
     for file in files:
-        result = save_document(FOLDER / file["file_name"], file["access_role"])
+        data = (FOLDER / file["file_name"]).read_bytes()
+        result = save_document(file["file_name"], data, file["access_role"])
         print(f"{file['file_name']}: {result}")
     print("All documents are ready.")
 
