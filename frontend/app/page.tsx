@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { BACKEND_URL, COOKIE_NAME, type User } from "@/lib/backend";
 import { logout } from "./actions";
+import AskForm from "./ask-form";
 
 async function callBackend(path: string, token: string) {
   return fetch(`${BACKEND_URL}${path}`, {
@@ -54,8 +55,10 @@ async function Dashboard() {
         <h1 className="text-2xl font-semibold text-slate-900">
           Welcome, {user.name}
         </h1>
-        <p className="mt-2 text-slate-700">Email: {user.email}</p>
-        <p className="text-slate-700">Role: {user.role}</p>
+        <p className="mt-1 text-slate-600">
+          {user.email} ({user.role})
+        </p>
+        <AskForm />
         {user.role === "admin" && <UserList token={token} />}
       </main>
     </>

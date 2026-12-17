@@ -20,6 +20,8 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:devpass@db:5432/hashing
       JWT_SECRET: ${JWT_SECRET:?Run "python make_env.py" first}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:8000:8000"
