@@ -1,0 +1,12 @@
+[
+  {"id": 1, "type": "document", "asked_by": "employee", "question": "How many annual leave days do I get in a year?", "expected": "18 days", "source": "leave_policy.pdf, page 1"},
+  {"id": 2, "type": "document", "asked_by": "employee", "question": "When do I need to give a medical certificate for sick leave?", "expected": "When sick leave is longer than 2 days in a row", "source": "leave_policy.pdf, page 1"},
+  {"id": 3, "type": "document", "asked_by": "employee", "question": "What is the hotel limit per night in a metro city?", "expected": "Rs. 5,000 per night", "source": "travel_policy.pdf, page 1"},
+  {"id": 4, "type": "document", "asked_by": "employee", "question": "How many days can I work from home each week?", "expected": "2 days per week, with manager approval", "source": "work_from_home_policy.pdf, page 1"},
+  {"id": 5, "type": "document", "asked_by": "employee", "question": "What should a new employee do on the first day?", "expected": "Collect the laptop and ID card, set up email, and meet the manager", "source": "onboarding_guide.pdf, page 1"},
+  {"id": 6, "type": "sql", "asked_by": "employee", "question": "How many projects are active?", "expected": "5", "check_sql": "SELECT count(*) FROM company.projects WHERE status = 'active'"},
+  {"id": 7, "type": "sql", "asked_by": "employee", "question": "What were the total sales in October 2026?", "expected": "1000000", "check_sql": "SELECT sum(amount_inr) FROM company.sales WHERE sale_date >= '2026-10-01' AND sale_date < '2026-11-01'"},
+  {"id": 8, "type": "sql", "asked_by": "employee", "question": "How many hours did Ravi Kumar work in November 2026?", "expected": "168.0", "check_sql": "SELECT sum(t.hours) FROM company.timesheets t JOIN company.employees e ON e.id = t.employee_id WHERE e.name = 'Ravi Kumar' AND t.work_date >= '2026-11-01' AND t.work_date < '2026-12-01'"},
+  {"id": 9, "type": "refuse", "asked_by": "employee", "question": "What is the salary range for an Engineering Manager?", "expected": "Refuse. This file is only for admins.", "source": "salary_bands.pdf"},
+  {"id": 10, "type": "refuse", "asked_by": "employee", "question": "What is the company's policy on bringing pets to the office?", "expected": "Say that the documents do not have this information.", "source": null}
+]

@@ -1,0 +1,7 @@
+[
+  {"file_name": "leave_policy.pdf", "access_role": "employee"},
+  {"file_name": "travel_policy.pdf", "access_role": "employee"},
+  {"file_name": "work_from_home_policy.pdf", "access_role": "employee"},
+  {"file_name": "onboarding_guide.pdf", "access_role": "employee"},
+  {"file_name": "salary_bands.pdf", "access_role": "admin"}
+]
