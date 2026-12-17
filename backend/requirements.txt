@@ -1,2 +1,4 @@
 fastapi[standard]
 psycopg[binary]
+pyjwt
+pwdlib[argon2]

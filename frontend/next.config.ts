@@ -1,10 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  experimental: {
-    agentFeedback: true,
-  },
+  // Check for file changes every second. Needed for Docker on Windows.
+  watchOptions: { pollIntervalMs: 1000 },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
