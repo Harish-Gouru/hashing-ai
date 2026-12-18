@@ -110,7 +110,7 @@ async function Quality() {
           <Card
             label="Time per answer"
             value={answerSeconds === "-" ? "-" : `${answerSeconds} s`}
-            note={`AI time, average of ${report.answer_time.questions} questions in ${report.days} days`}
+            note={`AI time, average of ${report.answer_time.questions} ${report.answer_time.questions === 1 ? "question" : "questions"} in ${report.days} days`}
           />
           <Card label="AI calls" value={calls.toLocaleString("en-IN")} note={`${tokens.toLocaleString("en-IN")} tokens in ${report.days} days`} />
           <Card

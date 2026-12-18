@@ -11,6 +11,9 @@ from pydantic import BaseModel, ValidationError
 from tracing import record_call
 
 ANSWER_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+# Backup model: used when the main model is still busy after the retries.
+# Each model has its own busy times and its own free limit. "none" turns it off.
+BACKUP_MODEL = os.environ.get("GEMINI_BACKUP_MODEL") or "gemini-2.5-flash-lite"
 # Web search uses its own model, because the free plan allows web search
 # only on some models. If web search fails, the app gives a general answer.
 WEB_MODEL = os.environ.get("GEMINI_WEB_MODEL") or "gemini-2.5-flash-lite"
@@ -152,8 +155,30 @@ def explain(error: errors.APIError) -> AIError:
 RETRY_WAITS = {500: [2, 6], 502: [2, 6], 503: [2, 6], 504: [2, 6], 429: [10]}
 
 
-def call_ai(purpose: str, model: str, make_call):
-    """Run one AI call, and save its time, tokens and errors for tracing."""
+# Errors that mean "busy right now", so the backup model may still work.
+BUSY_CODES = {429, 500, 502, 503, 504}
+
+
+def call_ai(purpose: str, model: str, make_call, backup: str | None = None):
+    """Run one AI call with retries, and with the backup model if it stays busy.
+
+    make_call gets the model name, so the same call can run on the backup model.
+    Every try is saved for tracing, so you can see which model answered.
+    """
+    try:
+        return call_with_retries(purpose, model, make_call, RETRY_WAITS)
+    except errors.APIError as error:
+        if not backup or backup in (model, "none") or error.code not in BUSY_CODES:
+            raise explain(error) from error
+        print(f"{model} is busy ({error.code}), using the backup model {backup}")
+        try:
+            # One quick retry only, so a person does not wait too long.
+            return call_with_retries(purpose, backup, make_call, {503: [2], 500: [2]})
+        except errors.APIError as backup_error:
+            raise explain(backup_error) from backup_error
+
+
+def call_with_retries(purpose: str, model: str, make_call, retry_waits: dict):
     tries = 0
     while True:
         start = time.perf_counter()
@@ -162,15 +187,15 @@ def call_ai(purpose: str, model: str, make_call):
             return int((time.perf_counter() - start) * 1000)
 
         try:
-            response = make_call()
+            response = make_call(model)
         except errors.APIError as error:
             record_call(purpose, model, milliseconds(), error=f"{error.code}: {error.message}")
-            waits = RETRY_WAITS.get(error.code, [])
+            waits = retry_waits.get(error.code, [])
             if tries < len(waits):
                 time.sleep(waits[tries])
                 tries += 1
                 continue
-            raise explain(error) from error
+            raise
         except Exception as error:
             record_call(purpose, model, milliseconds(), error=type(error).__name__)
             raise
@@ -190,8 +215,8 @@ def create_embeddings(texts: list[str]) -> list[list[float]]:
     result = call_ai(
         "embed",
         EMBEDDING_MODEL,
-        lambda: client.models.embed_content(
-            model=EMBEDDING_MODEL,
+        lambda model: client.models.embed_content(
+            model=model,
             # One Content object per text gives one embedding per text.
             contents=[types.Content(parts=[types.Part(text=text)]) for text in texts],
             config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_SIZE),
@@ -217,8 +242,8 @@ def ask_model(rules: str, prompt: str, result_type: type[Result]) -> Result:
     response = call_ai(
         PURPOSES.get(result_type.__name__, "other"),
         ANSWER_MODEL,
-        lambda: client.models.generate_content(
-            model=ANSWER_MODEL,
+        lambda model: client.models.generate_content(
+            model=model,
             contents=prompt,
             config=types.GenerateContentConfig(
                 system_instruction=rules,
@@ -226,6 +251,7 @@ def ask_model(rules: str, prompt: str, result_type: type[Result]) -> Result:
                 response_schema=result_type,
             ),
         ),
+        backup=BACKUP_MODEL,
     )
     try:
         return result_type.model_validate_json(response.text or "")
@@ -242,7 +268,9 @@ def ask_text(rules: str, prompt: str, model: str, use_web: bool = False) -> Text
     response = call_ai(
         "web" if use_web else "general",
         model,
-        lambda: client.models.generate_content(model=model, contents=prompt, config=config),
+        lambda name: client.models.generate_content(model=name, contents=prompt, config=config),
+        # Web answers have their own fallback (a general answer), so no backup here.
+        backup=None if use_web else BACKUP_MODEL,
     )
     text = (response.text or "").strip()
     if not text:

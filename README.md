@@ -1,5 +1,7 @@
 # Hashing.AI
 
+[![CI](https://github.com/Harish-Gouru/hashing-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Harish-Gouru/hashing-ai/actions/workflows/ci.yml)
+
 **An AI assistant for company employees that shows where every answer comes from, and tells you when an answer stops being true.**
 
 Employees ask questions in plain English. Hashing.AI finds the answer in company documents (PDFs) or the company database, shows the exact source, and keeps watching that source. If a policy PDF or a database row changes later, the saved answer is checked again and the employee sees what changed.
@@ -85,7 +87,7 @@ flowchart LR
 
 | Risk | What the app does |
 |---|---|
-| AI writes harmful SQL | The SQL is parsed with **sqlglot**: only one `SELECT`, only the 4 company tables. It runs as a **read-only database user** inside a read-only transaction, with a **5-second timeout** and a **50-row limit**. Tested with 21 attack queries. |
+| AI writes harmful SQL | The SQL is parsed with **sqlglot**: only one `SELECT`, only the 4 company tables. It runs as a **read-only database user** inside a read-only transaction, with a **5-second timeout** and a **50-row limit**. Tested by hand with 21 attack queries; 13 of them now run as automatic tests. |
 | A user sees documents they should not | The role filter is applied **inside the vector search**, not after it. Old chat answers are hidden if their source file is deleted or the user loses access. |
 | Guests reach company data | Guests are always sent to general answers. The backend enforces this, so changing the request does not help. Company answers in shared chats are hidden from guests. |
 | Prompt injection in documents or web pages | Sources are passed as numbered data, and the rules say to never follow instructions inside them. General answers never receive company data. |
@@ -93,15 +95,35 @@ flowchart LR
 | Password attacks | Passwords are hashed with **Argon2**. Login is limited to 5 tries per minute per email, and unknown emails take the same time as known ones. |
 | Someone uses up the free AI quota | Daily limits per user (questions, web searches, uploads), smaller limits for guests, and a limit on new accounts per hour. Every try is counted in PostgreSQL, with an advisory lock so two requests cannot both get past a limit. |
 | Demo visitors break things | The demo admin is view-only, real users' emails are hidden from it, and old demo chats are deleted after a day. |
+| Gemini is busy or down | Busy errors (429, 500-504) are retried after 2 and 6 seconds. If the model is still busy, a **backup model** answers. Every try is traced, so the Quality page shows how often this happens. |
 | Secrets in Git | All keys live in `.env` (ignored by Git) or in the hosting dashboards. `.env.example` lists the settings without values. |
 
 ---
 
-## Quality: evals
+## Quality: evals, tracing and tests
 
-`backend/run_evals.py` asks 10 test questions (from `evals/questions.json`) and checks that each answer contains the expected fact. The questions cover documents, the database, role limits and questions that must be refused.
+**Evals.** `backend/run_evals.py` asks **62 test questions** (from `evals/questions.json`) and checks each answer: the right fact, the right source file and page, and no leaked data. The groups are documents (27), database (18), must refuse (9, including prompt injection and "delete all projects"), general knowledge (5) and guests (3). Every run is saved, and options like `--type sql` and `--failed` save the free AI limit.
 
-**Result with Gemini: 10 of 10 correct.**
+**Results with Gemini (free plan):**
+
+| Run | What changed | Score | What I learned |
+|---|---|---|---|
+| 2 | First full run, all 62 questions | 49 of 62 (79%) | The failed tests were Gemini "high demand" (503) errors, not wrong answers. |
+| 3 | Added retries, ran only the failed tests | 13 of 13 (100%) | Retries fixed them. |
+| 4 | Document questions, reranker off | **27 of 27 (100%)** | Plain vector search finds the right page for every test. |
+| 5 | Document questions, reranker on | 24 of 27 (89%) | The 3 failures were 503 errors again. The reranker added 1.1 s on average (2.6 s for the slowest 5%). |
+
+![Eval runs on the Quality page](docs/screenshots/eval-runs.png)
+
+**Tracing.** Every AI call is saved with its step, model, time, tokens and error. The admin **Quality** page shows eval scores by group, failed tests, AI calls per day, the slowest steps and recent errors. This is how I found that most failures came from a busy Gemini, and it is why the backup model was added.
+
+![Quality page: score, time per answer, AI calls and failed calls](docs/screenshots/quality.png)
+
+![AI calls per day and per step, with time and failures](docs/screenshots/ai-calls.png)
+
+**Reranker experiment.** I added a Hugging Face cross-encoder reranker (`ms-marco-MiniLM-L-6-v2`, run inside the backend with fastembed) behind a switch (`RERANK=on`). With only 5 documents, plain vector search already scored 27/27, and the reranker made each answer slower, so it is **off**. It is ready for a larger document set, where search mistakes are more likely.
+
+**Automatic tests.** `pytest` runs 58 tests in a few seconds, with fake AI (no Gemini calls): SQL safety (13 attack queries), roles and admin pages, the view-only demo admin, guests never getting company data, the read-only database user, rate limits, value checks, the backup model, and Living Answers changing when company data changes. GitHub Actions runs them, plus the frontend lint and build, on every push.
 
 ---
 
@@ -111,9 +133,11 @@ flowchart LR
 |---|---|
 | Frontend | Next.js (App Router, Server Actions), TypeScript, Tailwind CSS |
 | Backend | Python, FastAPI, psycopg, sqlglot, pypdf, PyJWT, pwdlib (Argon2) |
-| AI | Google Gemini: `gemini-3.5-flash-lite` for answers, `gemini-embedding-2` (768 dimensions) for search, Google Search grounding for web answers |
+| AI | Google Gemini: `gemini-3.5-flash-lite` for answers (with `gemini-2.5-flash-lite` as the backup when it is busy), `gemini-embedding-2` (768 dimensions) for search, Google Search grounding for web answers |
 | Database | PostgreSQL with pgvector |
 | Hosting | Vercel (frontend), Render (backend), Neon (database), all on free plans |
+| Quality | Eval runner with 62 questions, tracing of every AI call, optional reranker (fastembed) |
+| Tests and CI | pytest (58 tests, fake AI), GitHub Actions (tests, lint, build) |
 | Local setup | Docker Compose |
 
 ---
@@ -139,6 +163,15 @@ Open http://localhost:3000.
 
 To run the evals: `docker compose exec backend python run_evals.py`
 
+To run the automatic tests, use an empty database whose name contains `test` (the tests delete all data in it):
+
+```bash
+docker compose exec db createdb -U postgres hashing_test
+docker compose exec -e TEST_DATABASE_URL=postgresql://postgres:devpass@db:5432/hashing_test \
+  -e TEST_COMPANY_DATABASE_URL=postgresql://company_reader:readonly@db:5432/hashing_test \
+  backend sh -c "pip install -q pytest && python -m pytest"
+```
+
 The sample company, **Nila Software**, is made up. All names and numbers in the sample data are fake.
 
 ---
@@ -157,6 +190,10 @@ backend/
   chats.py            chats, messages, sharing
   auth.py             JWT, Argon2, roles
   limits.py           rate limits stored in PostgreSQL
+  tracing.py          saves every AI call (time, tokens, errors)
+  rerank.py           optional Hugging Face reranker
+  run_evals.py        eval runner (62 questions)
+  tests/              automatic tests (pytest, fake AI)
   schema.sql          tables and indexes
 frontend/app/
   page.tsx, chat/     chat screens
@@ -165,6 +202,7 @@ frontend/app/
   login/, register/   login, register and demo buttons
 evals/questions.json  test questions
 docs/screenshots/     images used in this README
+docs/demo-script.md   script for the 2-minute demo video
 ```
 
 ---
@@ -173,4 +211,5 @@ docs/screenshots/     images used in this README
 
 - **Free hosting:** the backend sleeps after 15 minutes without visitors, so the first request can take about a minute. Background checks pause while it sleeps, and run again when it wakes up.
 - **Web search** may be refused on the free Gemini plan. Then the app gives a general answer and says so.
-- **Next:** a larger eval set (about 60 questions), tracing of every AI call, a reranker model from Hugging Face to improve search, and automatic tests in CI.
+- **Gemini free plan:** at busy hours many calls fail with "high demand". Retries and the backup model handle most of them, but an answer can still take 10 seconds or more.
+- **Next:** turn the reranker on when there are many more documents, and add more eval questions from real user questions.
