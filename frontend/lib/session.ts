@@ -2,7 +2,7 @@ import "server-only";
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { BACKEND_URL, COOKIE_NAME, type User } from "./backend";
+import { COOKIE_NAME, fetchBackend, type User } from "./backend";
 
 /** Call the backend as the logged-in user. Sends them to login if needed. */
 export async function callBackend(path: string, init: RequestInit = {}) {
@@ -10,11 +10,7 @@ export async function callBackend(path: string, init: RequestInit = {}) {
   if (!token) redirect("/login");
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${BACKEND_URL}${path}`, {
-    ...init,
-    headers,
-    cache: "no-store",
-  });
+  const res = await fetchBackend(path, { ...init, headers });
   if (res.status === 401) redirect("/login");
   return res;
 }

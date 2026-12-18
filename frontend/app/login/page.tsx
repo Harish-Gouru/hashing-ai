@@ -1,4 +1,5 @@
 import LoginForm from "./login-form";
+import ServerStatus from "./server-status";
 
 export default function LoginPage() {
   return (
@@ -8,6 +9,7 @@ export default function LoginPage() {
         <p className="mb-6 mt-1 text-sm text-slate-600">
           Log in to ask questions about your company data.
         </p>
+        <ServerStatus />
         <LoginForm />
       </div>
     </main>

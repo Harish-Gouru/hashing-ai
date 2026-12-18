@@ -11,13 +11,13 @@ COMPANY_DATABASE_URL = os.environ["COMPANY_DATABASE_URL"]
 
 
 def get_connection():
-    return psycopg.connect(DATABASE_URL, connect_timeout=5)
+    return psycopg.connect(DATABASE_URL, connect_timeout=15)
 
 
 def get_company_connection():
     conn = psycopg.connect(
         COMPANY_DATABASE_URL,
-        connect_timeout=5,
+        connect_timeout=15,
         options="-c statement_timeout=5000 -c search_path=company",
     )
     conn.read_only = True

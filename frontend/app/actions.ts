@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { BACKEND_URL, COOKIE_NAME } from "@/lib/backend";
+import { backendIsAwake, COOKIE_NAME, fetchBackend } from "@/lib/backend";
 import { callBackend } from "@/lib/session";
 import type { ChatSummary } from "./chat/types";
 
@@ -16,14 +16,13 @@ export async function login(
   const email = String(formData.get("email") ?? "").trim();
   let res: Response;
   try {
-    res = await fetch(`${BACKEND_URL}/login`, {
+    res = await fetchBackend("/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         email,
         password: String(formData.get("password") ?? ""),
       }),
-      cache: "no-store",
     });
   } catch {
     return { email, error: "The backend is not running. Try again in a moment." };
@@ -45,6 +44,11 @@ export async function login(
     maxAge: 60 * 60 * 8,
   });
   redirect("/");
+}
+
+/** Used by the login page to wake up the backend and show its state. */
+export async function checkBackend(): Promise<boolean> {
+  return backendIsAwake();
 }
 
 export async function logout() {
