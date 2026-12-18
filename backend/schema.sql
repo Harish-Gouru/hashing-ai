@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
     name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'employee' CHECK (role IN ('employee', 'admin')),
+    role TEXT NOT NULL DEFAULT 'guest' CHECK (role IN ('guest', 'employee', 'admin')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -108,3 +108,10 @@ CREATE TABLE IF NOT EXISTS rate_events (
 );
 
 CREATE INDEX IF NOT EXISTS rate_events_key ON rate_events (key, created_at);
+
+-- Guests: people who registered themselves. They can use general chat only.
+-- These lines update a database that was made before guests existed.
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check
+    CHECK (role IN ('guest', 'employee', 'admin'));
+ALTER TABLE users ALTER COLUMN role SET DEFAULT 'guest';

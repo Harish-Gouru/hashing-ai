@@ -14,7 +14,8 @@ MAX_CHUNKS = 200  # one very big file must not use the full free AI limit
 BATCH_SIZE = 50  # pieces sent to the AI in one request
 
 # Which documents can each role read?
-ALLOWED_DOCUMENTS = {"employee": ["employee"], "admin": ["employee", "admin"]}
+# Guests (people who registered themselves) cannot open any company document.
+ALLOWED_DOCUMENTS = {"guest": [], "employee": ["employee"], "admin": ["employee", "admin"]}
 
 
 class DocumentError(Exception):

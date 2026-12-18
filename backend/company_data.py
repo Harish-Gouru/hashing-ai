@@ -12,14 +12,32 @@ MAX_ROWS = 50
 COMPANY_TABLES = {"employees", "projects", "timesheets", "sales"}
 
 TABLES_FOR_AI = """company.employees (id, name, department, job_title, joined_on date)
-  department is one of: Engineering, HR, Sales, Finance
+  department is one of: {departments}
 company.projects (id, name, client, status, manager_id -> employees.id,
   start_date date, end_date date or NULL)
   status is one of: active, completed, on_hold
 company.timesheets (id, employee_id -> employees.id, project_id -> projects.id,
   work_date date, hours)
 company.sales (id, sale_date date, client, product, amount_inr)
-  product is one of: Custom Software, Support Plan, Training"""
+  product is one of: {products}"""
+
+
+def tables_for_ai() -> str:
+    """Describe the tables with today's departments and products.
+
+    Admins can add new ones in the app, so they are read from the database.
+    """
+    with get_company_connection() as conn:
+        departments = [r[0] for r in conn.execute(
+            "SELECT DISTINCT department FROM company.employees ORDER BY 1 LIMIT 30"
+        )]
+        products = [r[0] for r in conn.execute(
+            "SELECT DISTINCT product FROM company.sales ORDER BY 1 LIMIT 30"
+        )]
+    return TABLES_FOR_AI.format(
+        departments=", ".join(departments) or "(none yet)",
+        products=", ".join(products) or "(none yet)",
+    )
 
 
 class QueryError(Exception):

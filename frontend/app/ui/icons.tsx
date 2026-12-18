@@ -18,6 +18,8 @@ const PATHS = {
   up: "M7 10v10M14 9V5a3 3 0 0 0-3-3l-4 8v10h11.3a2 2 0 0 0 2-1.7l1.4-9A2 2 0 0 0 18.7 9H14z",
   down: "M17 14V4M10 15v4a3 3 0 0 0 3 3l4-8V4H5.7a2 2 0 0 0-2 1.7l-1.4 9A2 2 0 0 0 4.3 17H10z",
   send: "M12 19V5M5 12l7-7 7 7",
+  database:
+    "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
 };
 
 export type IconName = keyof typeof PATHS;

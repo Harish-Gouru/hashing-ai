@@ -1,4 +1,5 @@
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import PurePosixPath
 from typing import Literal
@@ -10,8 +11,9 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
 import chats
+import company_admin
 from ai import AIError
-from auth import check_login, create_token, get_current_user, require_admin
+from auth import check_login, create_token, get_current_user, hash_password, require_admin
 from db import create_tables, get_connection
 from documents import (
     DocumentError,
@@ -22,7 +24,14 @@ from documents import (
     save_document,
     set_access,
 )
-from limits import LimitReached, limit_checks, limit_login, limit_questions, limit_uploads
+from limits import (
+    LimitReached,
+    limit_checks,
+    limit_login,
+    limit_questions,
+    limit_signups,
+    limit_uploads,
+)
 from living_answers import (
     check_answers,
     count_changed,
@@ -68,6 +77,19 @@ class LoginRequest(BaseModel):
     password: str = Field(max_length=200)
 
 
+class RegisterRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    email: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+
+
+class RoleRequest(BaseModel):
+    role: Literal["guest", "employee", "admin"]
+
+
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 class AccessRequest(BaseModel):
     access_role: Literal["employee", "admin"]
 
@@ -109,6 +131,32 @@ def login(data: LoginRequest):
     return {"token": create_token(user["id"])}
 
 
+@app.post("/register")
+def register(data: RegisterRequest):
+    """Anyone can make an account. New accounts are guests: general chat only."""
+    email = data.email.strip().lower()
+    name = " ".join(data.name.split())
+    if not EMAIL_PATTERN.match(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email.")
+    if not name:
+        raise HTTPException(status_code=400, detail="Please enter your name.")
+    limit_signups(email)
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            INSERT INTO users (name, email, password_hash, role)
+            VALUES (%s, %s, %s, 'guest')
+            ON CONFLICT (email) DO NOTHING RETURNING id
+            """,
+            (name, email, hash_password(data.password)),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(
+            status_code=409, detail="An account with this email already exists."
+        )
+    return {"token": create_token(row[0])}
+
+
 @app.get("/me")
 def me(user: dict = Depends(get_current_user)):
     return {**user, "changed_answers": count_changed(user["id"])}
@@ -118,8 +166,104 @@ def me(user: dict = Depends(get_current_user)):
 def list_users(admin: dict = Depends(require_admin)):
     with get_connection() as conn:
         return conn.cursor(row_factory=dict_row).execute(
-            "SELECT id, name, email, role FROM users ORDER BY id"
+            "SELECT id, name, email, role, created_at FROM users ORDER BY id"
         ).fetchall()
+
+
+@app.patch("/admin/users/{user_id}")
+def change_role(user_id: int, data: RoleRequest, admin: dict = Depends(require_admin)):
+    if user_id == admin["id"]:
+        raise HTTPException(status_code=400, detail="You cannot change your own role.")
+    with get_connection() as conn:
+        row = conn.execute(
+            "UPDATE users SET role = %s WHERE id = %s RETURNING id", (data.role, user_id)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="This user does not exist.")
+    return {"status": "ok"}
+
+
+@app.delete("/admin/users/{user_id}")
+def delete_user(user_id: int, admin: dict = Depends(require_admin)):
+    if user_id == admin["id"]:
+        raise HTTPException(status_code=400, detail="You cannot delete yourself.")
+    with get_connection() as conn:
+        row = conn.execute(
+            "DELETE FROM users WHERE id = %s RETURNING id", (user_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="This user does not exist.")
+    return {"status": "ok"}
+
+
+# ---------- Company data: admins can add, edit and delete rows ----------
+
+
+def company_error(error: company_admin.DataError) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/admin/company")
+def describe_company(admin: dict = Depends(require_admin)):
+    return company_admin.describe()
+
+
+@app.get("/admin/company/{table}")
+def company_rows(
+    table: str, page: int = 1, search: str = "", admin: dict = Depends(require_admin)
+):
+    try:
+        return company_admin.list_rows(table, page, search)
+    except company_admin.DataError as error:
+        raise company_error(error)
+
+
+@app.post("/admin/company/{table}")
+def add_company_row(
+    table: str,
+    values: dict[str, str | int | float | None],
+    background: BackgroundTasks,
+    admin: dict = Depends(require_admin),
+):
+    try:
+        new_id = company_admin.add_row(table, values)
+    except company_admin.DataError as error:
+        raise company_error(error)
+    # Answers made from the database may be different now. Check them.
+    background.add_task(check_answers)
+    return {"id": new_id}
+
+
+@app.put("/admin/company/{table}/{row_id}")
+def edit_company_row(
+    table: str,
+    row_id: int,
+    values: dict[str, str | int | float | None],
+    background: BackgroundTasks,
+    admin: dict = Depends(require_admin),
+):
+    try:
+        found = company_admin.update_row(table, row_id, values)
+    except company_admin.DataError as error:
+        raise company_error(error)
+    if not found:
+        raise HTTPException(status_code=404, detail="This row does not exist.")
+    background.add_task(check_answers)
+    return {"status": "ok"}
+
+
+@app.delete("/admin/company/{table}/{row_id}")
+def delete_company_row(
+    table: str, row_id: int, background: BackgroundTasks, admin: dict = Depends(require_admin)
+):
+    try:
+        found = company_admin.delete_row(table, row_id)
+    except company_admin.DataError as error:
+        raise company_error(error)
+    if not found:
+        raise HTTPException(status_code=404, detail="This row does not exist.")
+    background.add_task(check_answers)
+    return {"status": "ok"}
 
 
 @app.get("/admin/documents")
@@ -225,11 +369,11 @@ def ask(data: AskRequest, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=404, detail="This chat does not exist.")
         history = chats.get_history(data.chat_id)
     # Count the question before the AI is called, so failed tries count too.
-    limit_questions(user["id"])
+    limit_questions(user["id"], user["role"])
+    # Guests registered themselves, so they never get company data.
+    mode = "general" if user["role"] == "guest" else data.mode
     try:
-        reply = answer_question(
-            data.question, user["role"], history, data.mode, user["id"]
-        )
+        reply = answer_question(data.question, user["role"], history, mode, user["id"])
     except AIError as error:
         raise HTTPException(status_code=503, detail=str(error))
     answer_id = None
@@ -302,6 +446,8 @@ def message_feedback(
 
 @app.get("/answers")
 def my_answers(user: dict = Depends(get_current_user)):
+    if user["role"] == "guest":
+        return []  # guests have no company answers to follow
     return list_answers(user["id"])
 
 

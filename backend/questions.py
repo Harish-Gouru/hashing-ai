@@ -19,7 +19,7 @@ from ai import (
     write_web_answer,
 )
 from company_data import (
-    TABLES_FOR_AI,
+    tables_for_ai,
     QueryError,
     hash_result,
     run_query,
@@ -51,7 +51,7 @@ def answer_question(
     """
     if history:
         question = rewrite_question(question, history)
-    plan = make_plan(question, TABLES_FOR_AI)
+    plan = make_plan(question, tables_for_ai())
     place = plan.place
     if mode == "company" and place in ("general", "web"):
         place = "documents"
@@ -135,7 +135,7 @@ def answer_from_database(question: str, query: str) -> dict:
     except QueryError as error:
         # Give the AI one chance to fix its query.
         problem = f"Query: {query}\nProblem: {error}"
-        plan = make_plan(question, TABLES_FOR_AI, problem)
+        plan = make_plan(question, tables_for_ai(), problem)
         try:
             result = run_query(plan.sql)
         except QueryError as second_error:

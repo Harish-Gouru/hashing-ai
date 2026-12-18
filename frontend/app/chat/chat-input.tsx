@@ -17,28 +17,33 @@ const MODE_KEY = "hashing_mode";
 export default function ChatInput({
   chatId,
   suggestions = [],
+  companyAccess = true,
 }: {
   chatId: number | null;
   suggestions?: string[];
+  /** Guests cannot use company data, so they only get general answers. */
+  companyAccess?: boolean;
 }) {
   const [state, formAction, isPending] = useActionState(
     sendMessage.bind(null, chatId),
     start,
   );
   const [waitingFor, setWaitingFor] = useState("");
-  const [mode, setMode] = useState("auto");
+  const modeRef = useRef<HTMLSelectElement>(null);
 
+  // Show the mode the person chose earlier in this tab.
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(MODE_KEY);
-      if (saved && MODES.some((m) => m.value === saved)) setMode(saved);
+      if (saved && modeRef.current && MODES.some((m) => m.value === saved)) {
+        modeRef.current.value = saved;
+      }
     } catch {
       // Storage can be blocked. Then "Auto" is used.
     }
   }, []);
 
   function chooseMode(value: string) {
-    setMode(value);
     try {
       sessionStorage.setItem(MODE_KEY, value);
     } catch {
@@ -103,23 +108,29 @@ export default function ChatInput({
           }}
           className="max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-slate-900 outline-none [field-sizing:content]"
         />
-        <label htmlFor="mode" className="sr-only">
-          Answer from
-        </label>
-        <select
-          id="mode"
-          name="mode"
-          value={mode}
-          onChange={(event) => chooseMode(event.target.value)}
-          title={MODES.find((m) => m.value === mode)?.help}
-          className="mb-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm text-slate-700 outline-none hover:bg-slate-100 focus:border-blue-700"
-        >
-          {MODES.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
+        {!companyAccess && <input type="hidden" name="mode" value="general" />}
+        {companyAccess && (
+          <label htmlFor="mode" className="sr-only">
+            Answer from
+          </label>
+        )}
+        {companyAccess && (
+          <select
+            id="mode"
+            name="mode"
+            ref={modeRef}
+            defaultValue="auto"
+            onChange={(event) => chooseMode(event.target.value)}
+            title="Where answers come from"
+            className="mb-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm text-slate-700 outline-none hover:bg-slate-100 focus:border-blue-700"
+          >
+            {MODES.map((m) => (
+              <option key={m.value} value={m.value} title={m.help}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        )}
         <button
           type="submit"
           disabled={isPending}

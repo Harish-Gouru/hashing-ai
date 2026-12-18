@@ -1,32 +1,34 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import type { User } from "@/lib/backend";
 import { callBackend, getUser } from "@/lib/session";
 import AppShell from "../app-shell";
+import UserRow, { type AppUser } from "./user-row";
 
 async function Users() {
   const user = await getUser();
   if (user.role !== "admin") redirect("/");
   const res = await callBackend("/admin/users");
   if (!res.ok) throw new Error("The users could not be loaded.");
-  const users: User[] = await res.json();
+  const users: AppUser[] = await res.json();
+  const guests = users.filter((item) => item.role === "guest").length;
 
   return (
     <AppShell user={user}>
-      <main className="mx-auto max-w-2xl px-6 py-10">
+      <main className="mx-auto max-w-3xl px-6 py-10">
         <h1 className="text-2xl font-semibold text-slate-900">Users</h1>
-        <p className="mt-1 text-slate-600">Only admins can see this list.</p>
+        <p className="mt-1 text-slate-600">
+          People who create an account are guests: they can use the general chat
+          only. To give a company employee access to company data, change their
+          role to Employee.
+        </p>
+        {guests > 0 && (
+          <p className="mt-3 inline-block rounded-full bg-amber-100 px-3 py-1 text-sm text-amber-900">
+            {guests} {guests === 1 ? "guest" : "guests"}
+          </p>
+        )}
         <ul className="mt-6 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
           {users.map((item) => (
-            <li key={item.id} className="flex justify-between gap-4 px-4 py-3">
-              <span className="min-w-0">
-                <span className="block text-slate-900">{item.name}</span>
-                <span className="block truncate text-sm text-slate-600">
-                  {item.email}
-                </span>
-              </span>
-              <span className="shrink-0 text-slate-600">{item.role}</span>
-            </li>
+            <UserRow key={item.id} user={item} isMe={item.id === user.id} />
           ))}
         </ul>
       </main>

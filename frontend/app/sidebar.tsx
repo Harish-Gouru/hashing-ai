@@ -76,10 +76,14 @@ export default function Sidebar({
   }
 
   const links: { href: string; label: string; icon: IconName }[] = [
-    { href: "/answers", label: "My answers", icon: "answers" },
+    // Guests have no company answers, so they do not need My answers.
+    ...(user.role !== "guest"
+      ? [{ href: "/answers", label: "My answers", icon: "answers" as const }]
+      : []),
     ...(user.role === "admin"
       ? [
           { href: "/documents", label: "Documents", icon: "documents" as const },
+          { href: "/company-data", label: "Company data", icon: "database" as const },
           { href: "/users", label: "Users", icon: "users" as const },
         ]
       : []),

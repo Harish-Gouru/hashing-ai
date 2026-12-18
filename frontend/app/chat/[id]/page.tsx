@@ -36,7 +36,11 @@ async function Chat({ params }: { params: Promise<{ id: string }> }) {
         </main>
         <div className="sticky bottom-0 bg-gradient-to-t from-slate-100 from-70% to-transparent pb-6 pt-4">
           <div className="mx-auto max-w-3xl px-6">
-            <ChatInput key={chat.id} chatId={chat.id} />
+            <ChatInput
+              key={chat.id}
+              chatId={chat.id}
+              companyAccess={user.role !== "guest"}
+            />
           </div>
         </div>
       </div>

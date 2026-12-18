@@ -10,9 +10,18 @@ const SUGGESTIONS = [
   "Explain RAG in simple words",
 ];
 
+// Guests can use general chat only.
+const GUEST_SUGGESTIONS = [
+  "Explain RAG in simple words",
+  "Write a short leave request email",
+  "What is the difference between SQL and NoSQL?",
+  "Give me 3 tips for a job interview",
+];
+
 async function NewChat() {
   const user = await getUser();
   const firstName = user.name.split(" ")[0];
+  const isGuest = user.role === "guest";
   return (
     <AppShell user={user}>
       <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-3xl flex-col justify-center px-6 py-10 md:min-h-screen">
@@ -20,10 +29,15 @@ async function NewChat() {
           How can I help you, {firstName}?
         </h1>
         <p className="mb-8 mt-2 text-center text-slate-600">
-          Ask about company documents, data or anything else. Every answer shows
-          where it came from.
+          {isGuest
+            ? "Ask me anything. Company data is only for company employees."
+            : "Ask about company documents, data or anything else. Every answer shows where it came from."}
         </p>
-        <ChatInput chatId={null} suggestions={SUGGESTIONS} />
+        <ChatInput
+          chatId={null}
+          suggestions={isGuest ? GUEST_SUGGESTIONS : SUGGESTIONS}
+          companyAccess={!isGuest}
+        />
       </main>
     </AppShell>
   );

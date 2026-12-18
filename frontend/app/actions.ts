@@ -35,6 +35,11 @@ export async function login(
   if (!res.ok) return { email, error: "Something went wrong. Please try again." };
 
   const { token } = await res.json();
+  await saveSession(token);
+  redirect("/");
+}
+
+async function saveSession(token: string) {
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true, // JavaScript in the browser cannot read it
@@ -43,6 +48,46 @@ export async function login(
     path: "/",
     maxAge: 60 * 60 * 8,
   });
+}
+
+export type RegisterState = { name: string; email: string; error: string };
+
+export async function register(
+  _previous: RegisterState,
+  formData: FormData,
+): Promise<RegisterState> {
+  const name = String(formData.get("name") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+  const keep = { name, email };
+  if (password.length < 8) {
+    return { ...keep, error: "Use a password with at least 8 characters." };
+  }
+  if (password !== String(formData.get("confirm") ?? "")) {
+    return { ...keep, error: "The two passwords do not match." };
+  }
+  let res: Response;
+  try {
+    res = await fetchBackend("/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, password }),
+    });
+  } catch {
+    return { ...keep, error: "The backend is not running. Try again in a moment." };
+  }
+  const data = await res.json().catch(() => null);
+  if (res.status === 422) {
+    return { ...keep, error: "Please check your name, email and password." };
+  }
+  if (!res.ok || !data?.token) {
+    const canShow = [400, 409, 429].includes(res.status);
+    return {
+      ...keep,
+      error: (canShow && data?.detail) || "Something went wrong. Please try again.",
+    };
+  }
+  await saveSession(data.token);
   redirect("/");
 }
 
@@ -226,7 +271,11 @@ export async function removeAnswer(answerId: number) {
 
 export type RowState = { message: string; error: string };
 
-async function adminRequest(path: string, init: RequestInit) {
+async function adminRequest(
+  path: string,
+  init: RequestInit,
+  pageToRefresh = "/documents",
+) {
   let res: Response;
   try {
     res = await callBackend(path, init);
@@ -239,8 +288,69 @@ async function adminRequest(path: string, init: RequestInit) {
     const canShow = [400, 403, 404, 429, 503].includes(res.status);
     return { data: null, error: (canShow && data?.detail) || UNKNOWN_ERROR };
   }
-  revalidatePath("/documents");
+  revalidatePath(pageToRefresh);
   return { data, error: "" };
+}
+
+// ---------- Users (admins only) ----------
+
+export async function changeUserRole(userId: number, role: string): Promise<RowState> {
+  if (!["guest", "employee", "admin"].includes(role)) {
+    return { message: "", error: "Choose a role from the list." };
+  }
+  const { error } = await adminRequest(
+    `/admin/users/${Number(userId)}`,
+    { method: "PATCH", ...jsonBody({ role }) },
+    "/users",
+  );
+  if (error) return { message: "", error };
+  return { message: `Role changed to ${role}.`, error: "" };
+}
+
+export async function deleteUser(userId: number): Promise<RowState> {
+  const { error } = await adminRequest(
+    `/admin/users/${Number(userId)}`,
+    { method: "DELETE" },
+    "/users",
+  );
+  return { message: error ? "" : "User deleted.", error };
+}
+
+// ---------- Company data (admins only) ----------
+
+const COMPANY_TABLES = ["employees", "projects", "timesheets", "sales"];
+
+export async function saveCompanyRow(
+  table: string,
+  rowId: number | null,
+  formData: FormData,
+): Promise<RowState> {
+  if (!COMPANY_TABLES.includes(table)) return { message: "", error: UNKNOWN_ERROR };
+  const values: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) {
+    if (typeof value === "string") values[key] = value.slice(0, 200);
+  }
+  const path =
+    rowId === null
+      ? `/admin/company/${table}`
+      : `/admin/company/${table}/${Number(rowId)}`;
+  const { error } = await adminRequest(
+    path,
+    { method: rowId === null ? "POST" : "PUT", ...jsonBody(values) },
+    "/company-data",
+  );
+  if (error) return { message: "", error };
+  return { message: rowId === null ? "Row added." : "Row saved.", error: "" };
+}
+
+export async function deleteCompanyRow(table: string, rowId: number): Promise<RowState> {
+  if (!COMPANY_TABLES.includes(table)) return { message: "", error: UNKNOWN_ERROR };
+  const { error } = await adminRequest(
+    `/admin/company/${table}/${Number(rowId)}`,
+    { method: "DELETE" },
+    "/company-data",
+  );
+  return { message: error ? "" : "Row deleted.", error };
 }
 
 export async function changeAccess(

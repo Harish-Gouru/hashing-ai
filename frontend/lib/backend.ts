@@ -7,7 +7,8 @@ export type User = {
   id: number;
   name: string;
   email: string;
-  role: "employee" | "admin";
+  // guest: registered themselves, general chat only. employee and admin: company data too.
+  role: "guest" | "employee" | "admin";
   changed_answers?: number;
 };
 

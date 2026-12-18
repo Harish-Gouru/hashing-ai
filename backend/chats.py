@@ -124,9 +124,13 @@ def get_messages(chat_id: int, viewer_role: str) -> list[dict]:
             ).fetchall()
         }
     for message in messages:
-        message["hidden"] = any(
-            s["type"] == "document" and s["file_name"] not in open_files
-            for s in message["sources"]
+        message["hidden"] = (
+            # Guests never see answers made from company data.
+            (viewer_role == "guest" and message["kind"] == "company" and message["found"])
+            or any(
+                s["type"] == "document" and s["file_name"] not in open_files
+                for s in message["sources"]
+            )
         )
         if message["hidden"]:
             message.update(answer="", sources=[], answer_status=None)

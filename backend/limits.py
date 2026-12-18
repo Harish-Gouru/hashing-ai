@@ -10,6 +10,9 @@ from db import get_connection
 DAILY_QUESTION_LIMIT = int(os.environ.get("DAILY_QUESTION_LIMIT", "30"))
 DAILY_UPLOAD_LIMIT = int(os.environ.get("DAILY_UPLOAD_LIMIT", "20"))
 DAILY_WEB_LIMIT = int(os.environ.get("DAILY_WEB_LIMIT", "10"))
+# Guests registered themselves, so they get a smaller share of the free AI limit.
+GUEST_DAILY_QUESTION_LIMIT = int(os.environ.get("GUEST_DAILY_QUESTION_LIMIT", "10"))
+SIGNUPS_PER_HOUR = int(os.environ.get("SIGNUPS_PER_HOUR", "20"))
 LOGIN_TRIES_PER_MINUTE = 5
 CHECKS_PER_10_MINUTES = 5
 
@@ -52,13 +55,30 @@ def limit_login(email: str) -> None:
     )
 
 
-def limit_questions(user_id: int) -> None:
+def limit_questions(user_id: int, role: str = "employee") -> None:
+    limit = GUEST_DAILY_QUESTION_LIMIT if role == "guest" else DAILY_QUESTION_LIMIT
     use_limit(
         f"ask:{user_id}",
-        DAILY_QUESTION_LIMIT,
+        limit,
         DAY,
-        f"You asked {DAILY_QUESTION_LIMIT} questions in the last 24 hours. "
+        f"You asked {limit} questions in the last 24 hours. "
         "That is the daily limit. Please try again later.",
+    )
+
+
+def limit_signups(email: str) -> None:
+    """Few tries for one email, and a total limit for the whole app."""
+    use_limit(
+        f"signup:{email.strip().lower()}",
+        5,
+        60 * 60,
+        "Too many tries for this email. Please wait one hour.",
+    )
+    use_limit(
+        "signup:all",
+        SIGNUPS_PER_HOUR,
+        60 * 60,
+        "Too many new accounts right now. Please try again in one hour.",
     )
 
 
