@@ -13,6 +13,7 @@ from db import create_tables, get_connection
 from documents import (
     DocumentError,
     delete_document,
+    document_exists,
     get_document,
     list_documents,
     save_document,
@@ -101,6 +102,12 @@ def upload_document(
     admin: dict = Depends(require_admin),
 ):
     file_name, data = read_upload(file)
+    if document_exists(file_name):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{file_name} already exists. Use the upload icon next to it "
+            "to add a new version.",
+        )
     result = save_pdf(file_name, data, access_role)
     # After the reply is sent, check the answers that used this file.
     background.add_task(check_answers, file_name=file_name)

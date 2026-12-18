@@ -77,6 +77,7 @@ export default function AskForm() {
             required
             minLength={3}
             maxLength={500}
+            defaultValue={state.error ? state.question : ""}
             placeholder="How many annual leave days do I get?"
             className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-200"
           />

@@ -38,12 +38,17 @@ export default function UploadForm() {
         </legend>
         <div className="mt-2 flex gap-6 text-slate-800">
           <label className="flex items-center gap-2">
-            <input type="radio" name="access_role" value="admin" defaultChecked />
-            Admins only
+            <input
+              type="radio"
+              name="access_role"
+              value="employee"
+              defaultChecked
+            />
+            Everyone
           </label>
           <label className="flex items-center gap-2">
-            <input type="radio" name="access_role" value="employee" />
-            Everyone
+            <input type="radio" name="access_role" value="admin" />
+            Admins only
           </label>
         </div>
       </fieldset>

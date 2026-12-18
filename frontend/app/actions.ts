@@ -6,29 +6,30 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { BACKEND_URL, COOKIE_NAME } from "@/lib/backend";
 import { callBackend } from "@/lib/session";
 
-export type LoginState = { error: string };
+export type LoginState = { email: string; error: string };
 
 export async function login(
   _previous: LoginState,
   formData: FormData,
 ): Promise<LoginState> {
+  const email = String(formData.get("email") ?? "").trim();
   let res: Response;
   try {
     res = await fetch(`${BACKEND_URL}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        email: String(formData.get("email") ?? ""),
+        email,
         password: String(formData.get("password") ?? ""),
       }),
       cache: "no-store",
     });
   } catch {
-    return { error: "The backend is not running. Try again in a moment." };
+    return { email, error: "The backend is not running. Try again in a moment." };
   }
 
-  if (res.status === 401) return { error: "Wrong email or password." };
-  if (!res.ok) return { error: "Something went wrong. Please try again." };
+  if (res.status === 401) return { email, error: "Wrong email or password." };
+  if (!res.ok) return { email, error: "Something went wrong. Please try again." };
 
   const { token } = await res.json();
   const cookieStore = await cookies();
@@ -126,7 +127,7 @@ export async function uploadDocument(
 
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) {
-    const canShow = [400, 403, 503].includes(res.status);
+    const canShow = [400, 403, 409, 503].includes(res.status);
     return { message: "", error: (canShow && data?.detail) || UNKNOWN_ERROR };
   }
   revalidatePath("/documents");

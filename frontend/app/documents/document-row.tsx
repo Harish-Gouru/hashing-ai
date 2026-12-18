@@ -179,7 +179,7 @@ export default function DocumentRow({ document }: { document: CompanyDocument })
                 size > MAX_FILE_SIZE ? "This file is bigger than 5 MB." : "",
               );
             }}
-            className="min-w-0 text-sm text-slate-700"
+            className="min-w-0 text-sm text-slate-700 file:mr-3 file:rounded-md file:border file:border-solid file:border-slate-300 file:bg-white file:px-3 file:py-1 file:text-slate-700"
           />
           <button disabled={busy} className={smallButton}>
             {updating ? "Uploading..." : "Upload"}

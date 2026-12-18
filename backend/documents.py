@@ -153,6 +153,15 @@ def list_documents() -> list[dict]:
         ).fetchall()
 
 
+def document_exists(file_name: str) -> bool:
+    with get_connection() as conn:
+        return bool(
+            conn.execute(
+                "SELECT 1 FROM documents WHERE file_name = %s", (file_name,)
+            ).fetchone()
+        )
+
+
 def get_document(document_id: int) -> dict | None:
     with get_connection() as conn:
         return conn.cursor(row_factory=dict_row).execute(

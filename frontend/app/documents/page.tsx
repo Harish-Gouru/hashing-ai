@@ -19,8 +19,8 @@ async function Documents() {
       <main className="mx-auto max-w-2xl px-6 py-10">
         <h1 className="text-2xl font-semibold text-slate-900">Documents</h1>
         <p className="mt-1 text-slate-600">
-          Upload a PDF, and people can ask questions about it. To update a file,
-          upload it again with the same name.
+          Upload a PDF, and people can ask questions about it. To change a file,
+          use the small icons next to it.
         </p>
         <UploadForm />
         <h2 className="mt-10 text-lg font-semibold text-slate-900">

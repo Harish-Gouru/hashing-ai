@@ -7,7 +7,10 @@ const inputStyle =
   "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-200";
 
 export default function LoginForm() {
-  const [state, formAction, isPending] = useActionState(login, { error: "" });
+  const [state, formAction, isPending] = useActionState(login, {
+    email: "",
+    error: "",
+  });
 
   return (
     <form action={formAction} className="space-y-4">
@@ -17,6 +20,7 @@ export default function LoginForm() {
           name="email"
           type="email"
           autoComplete="username"
+          defaultValue={state.email}
           required
           className={inputStyle}
         />
