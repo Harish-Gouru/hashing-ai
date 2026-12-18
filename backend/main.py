@@ -49,7 +49,9 @@ from living_answers import (
     save_answer,
     start_checker,
 )
+from quality import quality_report
 from questions import answer_question
+from tracing import trace
 
 
 @asynccontextmanager
@@ -250,6 +252,12 @@ def company_error(error: company_admin.DataError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(error))
 
 
+@app.get("/admin/quality")
+def quality(admin: dict = Depends(require_admin)):
+    """Eval scores and AI call stats. The demo admin may look too."""
+    return quality_report()
+
+
 @app.get("/admin/company")
 def describe_company(admin: dict = Depends(require_admin)):
     return company_admin.describe()
@@ -399,7 +407,8 @@ def read_upload(file: UploadFile) -> tuple[str, bytes]:
 
 def save_pdf(file_name: str, data: bytes, access_role: str) -> str:
     try:
-        return save_document(file_name, data, access_role)
+        with trace("upload"):
+            return save_document(file_name, data, access_role)
     except DocumentError as error:
         raise HTTPException(status_code=400, detail=str(error))
     except AIError as error:
@@ -423,7 +432,8 @@ def ask(data: AskRequest, user: dict = Depends(get_current_user)):
     # Guests registered themselves, so they never get company data.
     mode = "general" if user["role"] == "guest" else data.mode
     try:
-        reply = answer_question(data.question, user["role"], history, mode, user["id"])
+        with trace("ask"):
+            reply = answer_question(data.question, user["role"], history, mode, user["id"])
     except AIError as error:
         raise HTTPException(status_code=503, detail=str(error))
     answer_id = None

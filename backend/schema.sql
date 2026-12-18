@@ -118,3 +118,45 @@ ALTER TABLE users ALTER COLUMN role SET DEFAULT 'guest';
 
 -- Demo accounts are shared by visitors. They can look at everything but change nothing.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false;
+
+-- Tracing: one row for every AI call (kept for 30 days).
+CREATE TABLE IF NOT EXISTS ai_calls (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    trace_id TEXT,
+    label TEXT NOT NULL,          -- ask, check, upload, eval, other
+    purpose TEXT NOT NULL,        -- plan, answer, rewrite, compare, general, web, embed
+    model TEXT NOT NULL,
+    milliseconds INT NOT NULL,
+    input_tokens INT,
+    output_tokens INT,
+    error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ai_calls_created_at ON ai_calls (created_at);
+CREATE INDEX IF NOT EXISTS ai_calls_trace_id ON ai_calls (trace_id);
+
+-- Eval runs: the score of each run, and the result of each test question.
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id SERIAL PRIMARY KEY,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at TIMESTAMPTZ,
+    model TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    total INT NOT NULL DEFAULT 0,
+    passed INT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS eval_results (
+    id SERIAL PRIMARY KEY,
+    run_id INT NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+    test_id INT NOT NULL,
+    test_type TEXT NOT NULL,
+    question TEXT NOT NULL,
+    passed BOOLEAN NOT NULL,
+    problem TEXT NOT NULL DEFAULT '',
+    answer TEXT NOT NULL DEFAULT '',
+    seconds REAL NOT NULL,
+    ai_calls INT NOT NULL DEFAULT 0,
+    tokens INT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS eval_results_run_id ON eval_results (run_id);

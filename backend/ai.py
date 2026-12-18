@@ -1,11 +1,14 @@
 """Everything that talks to the AI model is in this file."""
 import os
+import time
 from datetime import date
 from typing import Literal, TypeVar
 
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
+
+from tracing import record_call
 
 ANSWER_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 # Web search uses its own model, because the free plan allows web search
@@ -118,6 +121,14 @@ class Comparison(BaseModel):
 
 Result = TypeVar("Result", bound=BaseModel)
 
+# The name saved in tracing for each kind of AI call.
+PURPOSES = {
+    "Plan": "plan",
+    "ModelAnswer": "answer",
+    "Rewrite": "rewrite",
+    "Comparison": "compare",
+}
+
 
 def get_client() -> genai.Client:
     key = os.environ.get("GEMINI_API_KEY")
@@ -135,17 +146,44 @@ def explain(error: errors.APIError) -> AIError:
     return AIError("The AI service is not working right now. Please try again.")
 
 
+def call_ai(purpose: str, model: str, make_call):
+    """Run one AI call, and save its time, tokens and errors for tracing."""
+    start = time.perf_counter()
+
+    def milliseconds() -> int:
+        return int((time.perf_counter() - start) * 1000)
+
+    try:
+        response = make_call()
+    except errors.APIError as error:
+        record_call(purpose, model, milliseconds(), error=f"{error.code}: {error.message}")
+        raise explain(error) from error
+    except Exception as error:
+        record_call(purpose, model, milliseconds(), error=type(error).__name__)
+        raise
+    usage = getattr(response, "usage_metadata", None)
+    record_call(
+        purpose,
+        model,
+        milliseconds(),
+        getattr(usage, "prompt_token_count", None),
+        getattr(usage, "candidates_token_count", None),
+    )
+    return response
+
+
 def create_embeddings(texts: list[str]) -> list[list[float]]:
     client = get_client()
-    try:
-        result = client.models.embed_content(
+    result = call_ai(
+        "embed",
+        EMBEDDING_MODEL,
+        lambda: client.models.embed_content(
             model=EMBEDDING_MODEL,
             # One Content object per text gives one embedding per text.
             contents=[types.Content(parts=[types.Part(text=text)]) for text in texts],
             config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_SIZE),
-        )
-    except errors.APIError as error:
-        raise explain(error) from error
+        ),
+    )
     embeddings = [item.values for item in result.embeddings or []]
     if len(embeddings) != len(texts):
         raise AIError("The AI service returned the wrong number of embeddings.")
@@ -163,8 +201,10 @@ def embed_question(question: str) -> list[float]:
 def ask_model(rules: str, prompt: str, result_type: type[Result]) -> Result:
     """Send one prompt and get back an answer in a fixed shape."""
     client = get_client()
-    try:
-        response = client.models.generate_content(
+    response = call_ai(
+        PURPOSES.get(result_type.__name__, "other"),
+        ANSWER_MODEL,
+        lambda: client.models.generate_content(
             model=ANSWER_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
@@ -172,9 +212,8 @@ def ask_model(rules: str, prompt: str, result_type: type[Result]) -> Result:
                 response_mime_type="application/json",
                 response_schema=result_type,
             ),
-        )
-    except errors.APIError as error:
-        raise explain(error) from error
+        ),
+    )
     try:
         return result_type.model_validate_json(response.text or "")
     except ValidationError as error:
@@ -187,12 +226,11 @@ def ask_text(rules: str, prompt: str, model: str, use_web: bool = False) -> Text
     config = types.GenerateContentConfig(system_instruction=rules)
     if use_web:
         config.tools = [types.Tool(google_search=types.GoogleSearch())]
-    try:
-        response = client.models.generate_content(
-            model=model, contents=prompt, config=config
-        )
-    except errors.APIError as error:
-        raise explain(error) from error
+    response = call_ai(
+        "web" if use_web else "general",
+        model,
+        lambda: client.models.generate_content(model=model, contents=prompt, config=config),
+    )
     text = (response.text or "").strip()
     if not text:
         raise AIError("The AI gave an empty answer. Please try again.")

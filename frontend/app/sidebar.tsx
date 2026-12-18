@@ -85,6 +85,7 @@ export default function Sidebar({
           { href: "/documents", label: "Documents", icon: "documents" as const },
           { href: "/company-data", label: "Company data", icon: "database" as const },
           { href: "/users", label: "Users", icon: "users" as const },
+          { href: "/quality", label: "Quality", icon: "chart" as const },
         ]
       : []),
   ];

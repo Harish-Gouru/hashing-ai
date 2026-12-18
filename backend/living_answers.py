@@ -17,6 +17,7 @@ from company_data import QueryError, hash_result, run_query
 from db import get_connection
 from documents import ALLOWED_DOCUMENTS
 from questions import answer_from_documents, answer_from_result
+from tracing import trace
 
 CHECK_SECONDS = int(os.environ.get("CHECK_SECONDS") or 300)
 LOCK_NUMBER = 20261218  # only one check runs at a time
@@ -172,7 +173,8 @@ def check_answers(user_id: int | None = None, file_name: str | None = None) -> N
             ).fetchall()
         for answer in answers:
             try:
-                check_one(answer)
+                with trace("check"):
+                    check_one(answer)
             except CannotCheck as problem:
                 save_cannot_check(answer, str(problem), problem.state)
 
