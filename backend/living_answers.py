@@ -210,16 +210,33 @@ def check_one(answer: dict) -> None:
         if not reply["found"]:
             raise CannotCheck(f"{reason} The answer is not there anymore.", state)
         # Step 3: is the meaning different, or only the words?
-        same = is_same_answer(answer["question"], answer["answer"], reply["answer"])
+        if is_same_answer(answer["question"], answer["answer"], reply["answer"]):
+            save_still_true(answer, reply["sources"])
+            return
+        # Step 4: did an unseen change go back to the answer the user knows?
+        known = first_unseen_answer(answer["id"])
+        if known and is_same_answer(answer["question"], known, reply["answer"]):
+            save_back_to_known(answer, reply)
+            return
     except AIError as error:
         raise CannotCheck(
             f"{reason} The AI could not check it yet. The app will try again."
         ) from error
+    save_changed(answer, reply, reason)
 
-    if same:
-        save_still_true(answer, reply["sources"])
-    else:
-        save_changed(answer, reply, reason)
+
+def first_unseen_answer(answer_id: int) -> str | None:
+    """The answer the user saw before the changes they have not seen yet."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT old_answer FROM notifications
+            WHERE answer_id = %s AND NOT is_read AND new_answer IS NOT NULL
+            ORDER BY id LIMIT 1
+            """,
+            (answer_id,),
+        ).fetchone()
+    return row[0] if row else None
 
 
 def find_document_change(source: dict, role: str) -> str:
@@ -311,6 +328,24 @@ def save_still_true(answer: dict, new_sources: list[dict] | None = None) -> None
         )
         if new_sources:
             save_sources(conn, answer["id"], new_sources)
+
+
+def save_back_to_known(answer: dict, reply: dict) -> None:
+    """The source changed and then changed back. The user needs no message."""
+    with get_connection() as conn:
+        if not lock_answer(conn, answer):
+            return
+        close_notifications(conn, answer["id"])
+        conn.execute(
+            """
+            UPDATE answers
+            SET answer = %s, status = 'still_true', last_checked_at = now(),
+                failed_state = NULL
+            WHERE id = %s
+            """,
+            (reply["answer"], answer["id"]),
+        )
+        save_sources(conn, answer["id"], reply["sources"])
 
 
 def save_changed(answer: dict, reply: dict, reason: str) -> None:
