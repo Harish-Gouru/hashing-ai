@@ -146,30 +146,43 @@ def explain(error: errors.APIError) -> AIError:
     return AIError("The AI service is not working right now. Please try again.")
 
 
+# Gemini's free plan is often busy for a moment. Then we wait and try again.
+# Server errors (500-504) are tried 2 more times. "Too many requests" (429)
+# is tried once more after 10 seconds, because the per-minute limit resets.
+RETRY_WAITS = {500: [2, 6], 502: [2, 6], 503: [2, 6], 504: [2, 6], 429: [10]}
+
+
 def call_ai(purpose: str, model: str, make_call):
     """Run one AI call, and save its time, tokens and errors for tracing."""
-    start = time.perf_counter()
+    tries = 0
+    while True:
+        start = time.perf_counter()
 
-    def milliseconds() -> int:
-        return int((time.perf_counter() - start) * 1000)
+        def milliseconds() -> int:
+            return int((time.perf_counter() - start) * 1000)
 
-    try:
-        response = make_call()
-    except errors.APIError as error:
-        record_call(purpose, model, milliseconds(), error=f"{error.code}: {error.message}")
-        raise explain(error) from error
-    except Exception as error:
-        record_call(purpose, model, milliseconds(), error=type(error).__name__)
-        raise
-    usage = getattr(response, "usage_metadata", None)
-    record_call(
-        purpose,
-        model,
-        milliseconds(),
-        getattr(usage, "prompt_token_count", None),
-        getattr(usage, "candidates_token_count", None),
-    )
-    return response
+        try:
+            response = make_call()
+        except errors.APIError as error:
+            record_call(purpose, model, milliseconds(), error=f"{error.code}: {error.message}")
+            waits = RETRY_WAITS.get(error.code, [])
+            if tries < len(waits):
+                time.sleep(waits[tries])
+                tries += 1
+                continue
+            raise explain(error) from error
+        except Exception as error:
+            record_call(purpose, model, milliseconds(), error=type(error).__name__)
+            raise
+        usage = getattr(response, "usage_metadata", None)
+        record_call(
+            purpose,
+            model,
+            milliseconds(),
+            getattr(usage, "prompt_token_count", None),
+            getattr(usage, "candidates_token_count", None),
+        )
+        return response
 
 
 def create_embeddings(texts: list[str]) -> list[list[float]]:

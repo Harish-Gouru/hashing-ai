@@ -3,6 +3,7 @@
 Run all tests:        python run_evals.py
 Only one kind:        python run_evals.py --type sql
 Only some tests:      python run_evals.py --ids 1,2,28
+Only last failures:   python run_evals.py --failed
 Add a note:           python run_evals.py --note "before reranker"
 Do not save the run:  python run_evals.py --no-save
 
@@ -17,11 +18,15 @@ from collections import defaultdict
 from pathlib import Path
 
 from ai import ANSWER_MODEL, AIError
+from rerank import RERANK_MODEL, RERANK_ON
 from db import get_connection
 from questions import answer_question
 from tracing import trace
 
 # Inside Docker the tests are in /evals. Outside Docker, use the project folder.
+# Saved with each run, so you can compare runs with and without the reranker.
+SETUP = f"{ANSWER_MODEL} + rerank {RERANK_MODEL.split('/')[-1]}" if RERANK_ON else ANSWER_MODEL
+
 QUESTIONS = next(
     p
     for p in [Path("/evals/questions.json"), Path(__file__).parent.parent / "evals/questions.json"]
@@ -127,7 +132,7 @@ def save_run(results: list[dict], note: str) -> int:
             INSERT INTO eval_runs (model, note, total, passed, finished_at)
             VALUES (%s, %s, %s, %s, now()) RETURNING id
             """,
-            (ANSWER_MODEL, note[:200], len(results), sum(r["passed"] for r in results)),
+            (SETUP, note[:200], len(results), sum(r["passed"] for r in results)),
         ).fetchone()[0]
         for r in results:
             conn.execute(
@@ -171,10 +176,24 @@ def print_summary(results: list[dict]) -> None:
     print(f"AI calls: {sum(r['ai_calls'] for r in results)}, tokens: {tokens:,}")
 
 
+def last_failed_ids() -> set[int]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT test_id FROM eval_results
+            WHERE run_id = (SELECT max(id) FROM eval_runs) AND NOT passed
+            """
+        ).fetchall()
+    return {row[0] for row in rows}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run the Hashing.AI evals.")
     parser.add_argument("--type", choices=TYPES, help="only run one kind of test")
     parser.add_argument("--ids", help="only run these test ids, like 1,2,28")
+    parser.add_argument(
+        "--failed", action="store_true", help="only run the tests that failed in the last run"
+    )
     parser.add_argument("--wait", type=float, default=10, help="seconds between questions")
     parser.add_argument("--note", default="", help="a note saved with the run")
     parser.add_argument("--no-save", action="store_true", help="do not save the run")
@@ -186,9 +205,12 @@ def main():
     if args.ids:
         wanted = {int(i) for i in args.ids.split(",") if i.strip().isdigit()}
         tests = [t for t in tests if t["id"] in wanted]
+    if args.failed:
+        failed = last_failed_ids()
+        tests = [t for t in tests if t["id"] in failed]
     if not tests:
         raise SystemExit("No tests match.")
-    print(f"Running {len(tests)} tests with {ANSWER_MODEL}...\n")
+    print(f"Running {len(tests)} tests with {SETUP}...\n")
 
     results = []
     for number, test in enumerate(tests):

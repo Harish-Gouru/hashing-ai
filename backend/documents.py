@@ -8,6 +8,7 @@ from pypdf.errors import PyPdfError
 
 from ai import embed_documents, embed_question
 from db import get_connection
+from rerank import CANDIDATES, RERANK_ON, rerank
 
 CHUNK_SIZE = 800  # characters
 MAX_CHUNKS = 200  # one very big file must not use the full free AI limit
@@ -123,10 +124,15 @@ def save_document(file_name: str, data: bytes, access_role: str) -> str:
 
 
 def search_documents(question: str, role: str, limit: int = 4) -> list[dict]:
-    """Find the closest pieces, only in documents this role can read."""
+    """Find the closest pieces, only in documents this role can read.
+
+    With the reranker on, more pieces are found first, and the reranker keeps
+    the best ones.
+    """
     embedding = str(embed_question(question))
+    found = CANDIDATES if RERANK_ON else limit
     with get_connection() as conn:
-        return conn.cursor(row_factory=dict_row).execute(
+        pieces = conn.cursor(row_factory=dict_row).execute(
             """
             SELECT chunks.id, chunks.document_id, documents.file_name,
                    chunks.page_number, chunks.content, chunks.content_hash
@@ -136,8 +142,9 @@ def search_documents(question: str, role: str, limit: int = 4) -> list[dict]:
             ORDER BY chunks.embedding <=> %s::vector
             LIMIT %s
             """,
-            (ALLOWED_DOCUMENTS[role], embedding, limit),
+            (ALLOWED_DOCUMENTS[role], embedding, max(found, limit)),
         ).fetchall()
+    return rerank(question, pieces, limit)
 
 
 def list_documents() -> list[dict]:

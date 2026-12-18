@@ -36,6 +36,7 @@ const PURPOSE_NAMES: Record<string, string> = {
   compare: "Compare old and new answer",
   general: "General answer",
   web: "Web answer",
+  rerank: "Rerank search results",
 };
 
 function percent(passed: number, total: number) {
@@ -75,7 +76,7 @@ function Bar({ value, max, danger = false }: { value: number; max: number; dange
 }
 
 const th = "px-3 py-2 font-medium";
-const td = "px-3 py-2";
+const td = "px-3 py-2 text-slate-900";
 
 async function Quality() {
   const user = await getUser();

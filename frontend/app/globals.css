@@ -12,11 +12,10 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* The app has one light design. Without this, a computer in dark mode would
+   make the text light while the cards stay white, so text was hard to read. */
+:root {
+  color-scheme: light;
 }
 
 body {
