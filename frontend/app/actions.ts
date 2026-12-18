@@ -30,6 +30,9 @@ export async function login(
   }
 
   if (res.status === 401) return { email, error: "Wrong email or password." };
+  if (res.status === 429) {
+    return { email, error: "Too many login tries. Please wait one minute." };
+  }
   if (!res.ok) return { email, error: "Something went wrong. Please try again." };
 
   const { token } = await res.json();
@@ -64,7 +67,7 @@ async function sendJson(path: string, init: RequestInit = {}) {
   }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) {
-    const canShow = [400, 403, 404, 409, 503].includes(res.status);
+    const canShow = [400, 403, 404, 409, 429, 503].includes(res.status);
     return {
       data: null,
       error: (canShow && data?.detail) || UNKNOWN_ERROR,
@@ -174,7 +177,7 @@ export async function uploadDocument(
 
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) {
-    const canShow = [400, 403, 409, 503].includes(res.status);
+    const canShow = [400, 403, 409, 429, 503].includes(res.status);
     return { message: "", error: (canShow && data?.detail) || UNKNOWN_ERROR };
   }
   revalidatePath("/documents");
@@ -195,6 +198,10 @@ export async function checkAnswers(): Promise<CheckState> {
   } catch (error) {
     unstable_rethrow(error); // let the redirect to the login page work
     return { message: "", error: NOT_RUNNING };
+  }
+  if (res.status === 429) {
+    const data = await res.json().catch(() => null);
+    return { message: "", error: data?.detail || UNKNOWN_ERROR };
   }
   if (!res.ok) return { message: "", error: UNKNOWN_ERROR };
   revalidatePath("/answers");
@@ -223,7 +230,7 @@ async function adminRequest(path: string, init: RequestInit) {
   }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) {
-    const canShow = [400, 403, 404, 503].includes(res.status);
+    const canShow = [400, 403, 404, 429, 503].includes(res.status);
     return { data: null, error: (canShow && data?.detail) || UNKNOWN_ERROR };
   }
   revalidatePath("/documents");

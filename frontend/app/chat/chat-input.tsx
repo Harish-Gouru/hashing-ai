@@ -2,7 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { sendMessage, type SendState } from "../actions";
-import Icon from "../ui/icon";
+import Icon from "../ui/icons";
 
 const start: SendState = { question: "", error: "" };
 

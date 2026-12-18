@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { searchChats } from "./actions";
 import type { ChatSummary } from "./chat/types";
-import Icon from "./ui/icon";
+import Icon from "./ui/icons";
 
 export default function SearchDialog({
   recentChats,

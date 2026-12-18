@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import type { User } from "@/lib/backend";
 import { logout } from "./actions";
 import type { ChatSummary } from "./chat/types";
-import Icon, { type IconName } from "./ui/icon";
+import Icon, { type IconName } from "./ui/icons";
 import SearchDialog from "./search-dialog";
 
 export const MIN_WIDTH = 220;

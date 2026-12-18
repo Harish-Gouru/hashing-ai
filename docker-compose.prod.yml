@@ -1,0 +1,51 @@
+# Production setup. Start it with:
+#   docker compose -f docker-compose.prod.yml up -d --build
+# It uses its own name, so its database is separate from the development one.
+name: hashing-ai-prod
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run "python make_env.py" first}
+      POSTGRES_DB: hashing
+    # No "ports": the database cannot be reached from outside Docker.
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hashing"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/hashing
+      COMPANY_DATABASE_URL: postgresql://company_reader:${COMPANY_READER_PASSWORD:?Run "python make_env.py" first}@db:5432/hashing
+      JWT_SECRET: ${JWT_SECRET:?Run "python make_env.py" first}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Add your Gemini key to .env}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      CHECK_SECONDS: ${CHECK_SECONDS:-300}
+      DAILY_QUESTION_LIMIT: ${DAILY_QUESTION_LIMIT:-30}
+      DAILY_UPLOAD_LIMIT: ${DAILY_UPLOAD_LIMIT:-20}
+    # No "ports": only the frontend talks to the backend.
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  db_data:

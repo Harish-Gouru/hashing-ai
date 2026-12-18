@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { setFeedback } from "../actions";
-import Icon from "../ui/icon";
+import Icon from "../ui/icons";
 
 const buttonStyle =
   "rounded-md p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900";

@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { deleteChat, renameChat, shareChat, stopSharing } from "../actions";
-import Icon from "../ui/icon";
+import Icon from "../ui/icons";
 
 type Panel = "" | "menu" | "rename" | "delete" | "share";
 

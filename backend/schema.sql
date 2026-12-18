@@ -96,3 +96,12 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE INDEX IF NOT EXISTS chats_user_id ON chats (user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS messages_chat_id ON messages (chat_id);
+
+-- Rate limits: one row for each try (login, question, upload, check).
+CREATE TABLE IF NOT EXISTS rate_events (
+    id BIGSERIAL PRIMARY KEY,
+    key TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS rate_events_key ON rate_events (key, created_at);

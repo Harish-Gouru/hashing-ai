@@ -1,9 +1,11 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import PurePosixPath
 from typing import Literal
 
 import psycopg
-from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
@@ -20,6 +22,7 @@ from documents import (
     save_document,
     set_access,
 )
+from limits import LimitReached, limit_checks, limit_login, limit_questions, limit_uploads
 from living_answers import (
     check_answers,
     count_changed,
@@ -39,7 +42,22 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hashing.AI", lifespan=lifespan)
+# In production, the API pages at /docs are turned off.
+PRODUCTION = os.environ.get("APP_ENV") == "production"
+
+app = FastAPI(
+    title="Hashing.AI",
+    lifespan=lifespan,
+    docs_url=None if PRODUCTION else "/docs",
+    redoc_url=None,
+    openapi_url=None if PRODUCTION else "/openapi.json",
+)
+
+
+@app.exception_handler(LimitReached)
+def limit_reached(request: Request, error: LimitReached):
+    # 429 means "Too Many Requests".
+    return JSONResponse(status_code=429, content={"detail": str(error)})
 
 
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
@@ -80,6 +98,7 @@ def health():
 
 @app.post("/login")
 def login(data: LoginRequest):
+    limit_login(data.email)
     user = check_login(data.email, data.password)
     if user is None:
         raise HTTPException(status_code=401, detail="Wrong email or password.")
@@ -118,6 +137,7 @@ def upload_document(
             detail=f"{file_name} already exists. Use the upload icon next to it "
             "to add a new version.",
         )
+    limit_uploads(admin["id"])
     result = save_pdf(file_name, data, access_role)
     # After the reply is sent, check the answers that used this file.
     background.add_task(check_answers, file_name=file_name)
@@ -149,6 +169,7 @@ def replace_document(
     if document is None:
         raise HTTPException(status_code=404, detail="This document does not exist.")
     _, data = read_upload(file)
+    limit_uploads(admin["id"])
     # Keep the old name, so answers that used this file stay connected.
     result = save_pdf(document["file_name"], data, document["access_role"])
     background.add_task(check_answers, file_name=document["file_name"])
@@ -199,6 +220,8 @@ def ask(data: AskRequest, user: dict = Depends(get_current_user)):
         if chats.find_chat(data.chat_id, user["id"]) is None:
             raise HTTPException(status_code=404, detail="This chat does not exist.")
         history = chats.get_history(data.chat_id)
+    # Count the question before the AI is called, so failed tries count too.
+    limit_questions(user["id"])
     try:
         reply = answer_question(data.question, user["role"], history)
     except AIError as error:
@@ -277,6 +300,7 @@ def my_answers(user: dict = Depends(get_current_user)):
 
 @app.post("/answers/check")
 def check_my_answers(user: dict = Depends(get_current_user)):
+    limit_checks(user["id"])
     check_answers(user_id=user["id"])
     return {"status": "ok"}
 
