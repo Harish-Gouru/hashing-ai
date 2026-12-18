@@ -1,4 +1,5 @@
 import Link from "next/link";
+import DemoButtons from "./demo-buttons";
 import LoginForm from "./login-form";
 import ServerStatus from "./server-status";
 
@@ -12,6 +13,7 @@ export default function LoginPage() {
         </p>
         <ServerStatus />
         <LoginForm />
+        <DemoButtons />
         <p className="mt-6 text-center text-sm text-slate-600">
           New here?{" "}
           <Link href="/register" className="font-medium text-blue-800 hover:underline">

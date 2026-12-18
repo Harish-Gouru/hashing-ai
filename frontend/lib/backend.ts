@@ -10,6 +10,8 @@ export type User = {
   // guest: registered themselves, general chat only. employee and admin: company data too.
   role: "guest" | "employee" | "admin";
   changed_answers?: number;
+  /** A shared demo account: visitors can look at everything but change nothing. */
+  is_demo?: boolean;
 };
 
 const WAKE_UP_SECONDS = 90;

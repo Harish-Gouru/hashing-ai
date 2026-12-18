@@ -50,6 +50,28 @@ async function saveSession(token: string) {
   });
 }
 
+export type DemoState = { error: string };
+
+export async function demoLogin(account: "employee" | "admin"): Promise<DemoState> {
+  let res: Response;
+  try {
+    res = await fetchBackend("/demo-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account: account === "admin" ? "admin" : "employee" }),
+    });
+  } catch {
+    return { error: "The backend is not running. Try again in a moment." };
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.token) {
+    const canShow = [404, 429].includes(res.status);
+    return { error: (canShow && data?.detail) || "Something went wrong. Please try again." };
+  }
+  await saveSession(data.token);
+  redirect("/");
+}
+
 export type RegisterState = { name: string; email: string; error: string };
 
 export async function register(

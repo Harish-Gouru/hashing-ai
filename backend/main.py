@@ -13,7 +13,14 @@ from pydantic import BaseModel, Field
 import chats
 import company_admin
 from ai import AIError
-from auth import check_login, create_token, get_current_user, hash_password, require_admin
+from auth import (
+    check_login,
+    create_token,
+    get_current_user,
+    hash_password,
+    require_admin,
+    require_admin_change,
+)
 from db import create_tables, get_connection
 from documents import (
     DocumentError,
@@ -29,6 +36,7 @@ from limits import (
     limit_checks,
     limit_login,
     limit_questions,
+    limit_demo_logins,
     limit_signups,
     limit_uploads,
 )
@@ -81,6 +89,10 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     email: str = Field(min_length=3, max_length=200)
     password: str = Field(min_length=8, max_length=200)
+
+
+class DemoRequest(BaseModel):
+    account: Literal["employee", "admin"]
 
 
 class RoleRequest(BaseModel):
@@ -157,6 +169,35 @@ def register(data: RegisterRequest):
     return {"token": create_token(row[0])}
 
 
+@app.post("/demo-login")
+def demo_login(data: DemoRequest):
+    """One click to try the app as the shared demo employee or demo admin."""
+    limit_demo_logins()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT id FROM users WHERE is_demo AND role = %s ORDER BY id LIMIT 1",
+            (data.account,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Demo accounts are not set up.")
+        # Many visitors share this account. Remove old chats and saved answers,
+        # so each visitor sees little of what others asked.
+        conn.execute(
+            "DELETE FROM chats WHERE user_id = %s AND updated_at < now() - interval '1 day'",
+            (row[0],),
+        )
+        conn.execute(
+            "DELETE FROM answers WHERE user_id = %s AND created_at < now() - interval '1 day'",
+            (row[0],),
+        )
+    return {"token": create_token(row[0])}
+
+
+def hide_email(email: str) -> str:
+    name, _, domain = email.partition("@")
+    return f"{name[:1]}***@{domain}"
+
+
 @app.get("/me")
 def me(user: dict = Depends(get_current_user)):
     return {**user, "changed_answers": count_changed(user["id"])}
@@ -165,13 +206,19 @@ def me(user: dict = Depends(get_current_user)):
 @app.get("/admin/users")
 def list_users(admin: dict = Depends(require_admin)):
     with get_connection() as conn:
-        return conn.cursor(row_factory=dict_row).execute(
-            "SELECT id, name, email, role, created_at FROM users ORDER BY id"
+        users = conn.cursor(row_factory=dict_row).execute(
+            "SELECT id, name, email, role, is_demo, created_at FROM users ORDER BY id"
         ).fetchall()
+    if admin["is_demo"]:
+        # Visitors using the demo admin must not see real people's emails.
+        for user in users:
+            if not user["is_demo"]:
+                user["email"] = hide_email(user["email"])
+    return users
 
 
 @app.patch("/admin/users/{user_id}")
-def change_role(user_id: int, data: RoleRequest, admin: dict = Depends(require_admin)):
+def change_role(user_id: int, data: RoleRequest, admin: dict = Depends(require_admin_change)):
     if user_id == admin["id"]:
         raise HTTPException(status_code=400, detail="You cannot change your own role.")
     with get_connection() as conn:
@@ -184,7 +231,7 @@ def change_role(user_id: int, data: RoleRequest, admin: dict = Depends(require_a
 
 
 @app.delete("/admin/users/{user_id}")
-def delete_user(user_id: int, admin: dict = Depends(require_admin)):
+def delete_user(user_id: int, admin: dict = Depends(require_admin_change)):
     if user_id == admin["id"]:
         raise HTTPException(status_code=400, detail="You cannot delete yourself.")
     with get_connection() as conn:
@@ -223,7 +270,7 @@ def add_company_row(
     table: str,
     values: dict[str, str | int | float | None],
     background: BackgroundTasks,
-    admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin_change),
 ):
     try:
         new_id = company_admin.add_row(table, values)
@@ -240,7 +287,7 @@ def edit_company_row(
     row_id: int,
     values: dict[str, str | int | float | None],
     background: BackgroundTasks,
-    admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin_change),
 ):
     try:
         found = company_admin.update_row(table, row_id, values)
@@ -254,7 +301,10 @@ def edit_company_row(
 
 @app.delete("/admin/company/{table}/{row_id}")
 def delete_company_row(
-    table: str, row_id: int, background: BackgroundTasks, admin: dict = Depends(require_admin)
+    table: str,
+    row_id: int,
+    background: BackgroundTasks,
+    admin: dict = Depends(require_admin_change),
 ):
     try:
         found = company_admin.delete_row(table, row_id)
@@ -276,7 +326,7 @@ def upload_document(
     file: UploadFile,
     background: BackgroundTasks,
     access_role: Literal["employee", "admin"] = Form(),
-    admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin_change),
 ):
     file_name, data = read_upload(file)
     if document_exists(file_name):
@@ -297,7 +347,7 @@ def change_access(
     document_id: int,
     data: AccessRequest,
     background: BackgroundTasks,
-    admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin_change),
 ):
     file_name = set_access(document_id, data.access_role)
     if file_name is None:
@@ -311,7 +361,7 @@ def replace_document(
     document_id: int,
     file: UploadFile,
     background: BackgroundTasks,
-    admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin_change),
 ):
     document = get_document(document_id)
     if document is None:
@@ -328,7 +378,7 @@ def replace_document(
 def remove_document(
     document_id: int,
     background: BackgroundTasks,
-    admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin_change),
 ):
     file_name = delete_document(document_id)
     if file_name is None:

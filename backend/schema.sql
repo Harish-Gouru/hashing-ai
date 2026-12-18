@@ -115,3 +115,6 @@ ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check
     CHECK (role IN ('guest', 'employee', 'admin'));
 ALTER TABLE users ALTER COLUMN role SET DEFAULT 'guest';
+
+-- Demo accounts are shared by visitors. They can look at everything but change nothing.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false;

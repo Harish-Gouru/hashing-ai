@@ -60,7 +60,8 @@ def get_current_user(
     # Read the role from the database, so a role change works at once.
     with get_connection() as conn:
         user = conn.cursor(row_factory=dict_row).execute(
-            "SELECT id, name, email, role FROM users WHERE id = %s", (user_id,)
+            "SELECT id, name, email, role, is_demo FROM users WHERE id = %s",
+            (user_id,),
         ).fetchone()
     if user is None:
         raise error
@@ -71,4 +72,17 @@ def require_admin(user: dict = Depends(get_current_user)) -> dict:
     """Authorization: is this user allowed to do this?"""
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Only admins can do this.")
+    return user
+
+
+DEMO_NO_CHANGES = (
+    "This is a shared demo account, so changes are turned off. "
+    "You can still open every page and ask questions."
+)
+
+
+def require_admin_change(user: dict = Depends(require_admin)) -> dict:
+    """An admin who may change things. The shared demo admin may only look."""
+    if user["is_demo"]:
+        raise HTTPException(status_code=403, detail=DEMO_NO_CHANGES)
     return user

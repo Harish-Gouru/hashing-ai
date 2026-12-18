@@ -27,7 +27,16 @@ export default async function AppShell({
         startCollapsed={collapsed}
         startWidth={width}
       />
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1">
+        {user.is_demo && (
+          <p className="border-b border-amber-200 bg-amber-50 px-6 py-2 text-center text-sm text-amber-900">
+            You are using a shared demo account. Other visitors may see your chats,
+            so do not type private information.
+            {user.role === "admin" && " Admin pages are view-only."}
+          </p>
+        )}
+        {children}
+      </div>
     </div>
   );
 }

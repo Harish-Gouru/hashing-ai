@@ -66,6 +66,15 @@ def limit_questions(user_id: int, role: str = "employee") -> None:
     )
 
 
+def limit_demo_logins() -> None:
+    use_limit(
+        "demo-login",
+        60,
+        60,
+        "Too many demo logins right now. Please wait one minute.",
+    )
+
+
 def limit_signups(email: str) -> None:
     """Few tries for one email, and a total limit for the whole app."""
     use_limit(

@@ -8,6 +8,7 @@ export type AppUser = {
   name: string;
   email: string;
   role: "guest" | "employee" | "admin";
+  is_demo?: boolean;
 };
 
 const ROLES = [
@@ -18,7 +19,16 @@ const ROLES = [
 
 const empty: RowState = { message: "", error: "" };
 
-export default function UserRow({ user, isMe }: { user: AppUser; isMe: boolean }) {
+export default function UserRow({
+  user,
+  isMe,
+  readOnly = false,
+}: {
+  user: AppUser;
+  isMe: boolean;
+  /** The demo admin can look, but not change anything. */
+  readOnly?: boolean;
+}) {
   const [note, setNote] = useState<RowState>(empty);
   const [confirming, setConfirming] = useState(false);
   const [role, setRole] = useState<string>(user.role);
@@ -50,6 +60,11 @@ export default function UserRow({ user, isMe }: { user: AppUser; isMe: boolean }
           <span className="block text-slate-900">
             {user.name}
             {isMe && <span className="ml-2 text-xs text-slate-500">(you)</span>}
+            {user.is_demo && (
+              <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                demo
+              </span>
+            )}
           </span>
           <span className="block truncate text-sm text-slate-600">{user.email}</span>
         </span>
@@ -60,7 +75,7 @@ export default function UserRow({ user, isMe }: { user: AppUser; isMe: boolean }
           <select
             id={`role-${user.id}`}
             value={role}
-            disabled={isMe || busy}
+            disabled={isMe || readOnly || busy}
             onChange={(event) => changeRole(event.target.value)}
             title={isMe ? "You cannot change your own role" : undefined}
             className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800 disabled:opacity-60"
@@ -71,7 +86,7 @@ export default function UserRow({ user, isMe }: { user: AppUser; isMe: boolean }
               </option>
             ))}
           </select>
-          {!isMe && !confirming && (
+          {!isMe && !readOnly && !confirming && (
             <button
               type="button"
               onClick={() => setConfirming(true)}

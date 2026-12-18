@@ -28,7 +28,12 @@ async function Users() {
         )}
         <ul className="mt-6 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
           {users.map((item) => (
-            <UserRow key={item.id} user={item} isMe={item.id === user.id} />
+            <UserRow
+              key={item.id}
+              user={item}
+              isMe={item.id === user.id}
+              readOnly={Boolean(user.is_demo)}
+            />
           ))}
         </ul>
       </main>
