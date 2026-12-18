@@ -10,7 +10,14 @@ from pydantic import BaseModel, Field
 from ai import AIError
 from auth import check_login, create_token, get_current_user, require_admin
 from db import create_tables, get_connection
-from documents import DocumentError, list_documents, save_document
+from documents import (
+    DocumentError,
+    delete_document,
+    get_document,
+    list_documents,
+    save_document,
+    set_access,
+)
 from living_answers import (
     check_answers,
     count_changed,
@@ -39,6 +46,10 @@ MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 class LoginRequest(BaseModel):
     email: str = Field(max_length=200)
     password: str = Field(max_length=200)
+
+
+class AccessRequest(BaseModel):
+    access_role: Literal["employee", "admin"]
 
 
 class AskRequest(BaseModel):
@@ -89,21 +100,74 @@ def upload_document(
     access_role: Literal["employee", "admin"] = Form(),
     admin: dict = Depends(require_admin),
 ):
+    file_name, data = read_upload(file)
+    result = save_pdf(file_name, data, access_role)
+    # After the reply is sent, check the answers that used this file.
+    background.add_task(check_answers, file_name=file_name)
+    return {"file_name": file_name, "result": result}
+
+
+@app.patch("/admin/documents/{document_id}")
+def change_access(
+    document_id: int,
+    data: AccessRequest,
+    background: BackgroundTasks,
+    admin: dict = Depends(require_admin),
+):
+    file_name = set_access(document_id, data.access_role)
+    if file_name is None:
+        raise HTTPException(status_code=404, detail="This document does not exist.")
+    background.add_task(check_answers, file_name=file_name)
+    return {"file_name": file_name, "access_role": data.access_role}
+
+
+@app.put("/admin/documents/{document_id}/file")
+def replace_document(
+    document_id: int,
+    file: UploadFile,
+    background: BackgroundTasks,
+    admin: dict = Depends(require_admin),
+):
+    document = get_document(document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="This document does not exist.")
+    _, data = read_upload(file)
+    # Keep the old name, so answers that used this file stay connected.
+    result = save_pdf(document["file_name"], data, document["access_role"])
+    background.add_task(check_answers, file_name=document["file_name"])
+    return {"file_name": document["file_name"], "result": result}
+
+
+@app.delete("/admin/documents/{document_id}")
+def remove_document(
+    document_id: int,
+    background: BackgroundTasks,
+    admin: dict = Depends(require_admin),
+):
+    file_name = delete_document(document_id)
+    if file_name is None:
+        raise HTTPException(status_code=404, detail="This document does not exist.")
+    background.add_task(check_answers, file_name=file_name)
+    return {"file_name": file_name}
+
+
+def read_upload(file: UploadFile) -> tuple[str, bytes]:
     file_name = PurePosixPath((file.filename or "").replace("\\", "/")).name
     if not file_name.lower().endswith(".pdf") or len(file_name) > 150:
         raise HTTPException(status_code=400, detail="Please choose a PDF file.")
     data = file.file.read(MAX_FILE_SIZE + 1)
     if len(data) > MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail="The file is bigger than 5 MB.")
+    return file_name, data
+
+
+def save_pdf(file_name: str, data: bytes, access_role: str) -> str:
     try:
-        result = save_document(file_name, data, access_role)
+        return save_document(file_name, data, access_role)
     except DocumentError as error:
         raise HTTPException(status_code=400, detail=str(error))
     except AIError as error:
         raise HTTPException(status_code=503, detail=str(error))
-    # After the reply is sent, check the answers that used this file.
-    background.add_task(check_answers, file_name=file_name)
-    return {"file_name": file_name, "result": result}
 
 
 @app.post("/ask")

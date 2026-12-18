@@ -151,3 +151,30 @@ def list_documents() -> list[dict]:
             ORDER BY file_name
             """
         ).fetchall()
+
+
+def get_document(document_id: int) -> dict | None:
+    with get_connection() as conn:
+        return conn.cursor(row_factory=dict_row).execute(
+            "SELECT id, file_name, access_role FROM documents WHERE id = %s",
+            (document_id,),
+        ).fetchone()
+
+
+def set_access(document_id: int, access_role: str) -> str | None:
+    """Change who can ask about a file. Returns the file name."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "UPDATE documents SET access_role = %s WHERE id = %s RETURNING file_name",
+            (access_role, document_id),
+        ).fetchone()
+    return row[0] if row else None
+
+
+def delete_document(document_id: int) -> str | None:
+    """Delete a file and all its pieces. Returns the file name."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "DELETE FROM documents WHERE id = %s RETURNING file_name", (document_id,)
+        ).fetchone()
+    return row[0] if row else None

@@ -188,7 +188,7 @@ def check_one(answer: dict) -> None:
     for source in sources:
         if source["source_type"] == "document":
             change = find_document_change(source, answer["role"])
-            state += f"{source['document_id']}:{change};"
+            state += f"{source['file_name']}:{change};"
         else:
             change, new_result = find_database_change(source)
             state += f"sql:{hash_result(new_result)};"
@@ -241,20 +241,23 @@ def first_unseen_answer(answer_id: int) -> str | None:
 
 def find_document_change(source: dict, role: str) -> str:
     """Return an empty text if this piece of the document is still the same."""
+    # Find the file by name, so it still works if it was deleted and added again.
     with get_connection() as conn:
         document = conn.execute(
-            "SELECT access_role, version FROM documents WHERE id = %s",
-            (source["document_id"],),
+            "SELECT id, access_role, version FROM documents WHERE file_name = %s",
+            (source["file_name"],),
         ).fetchone()
-        if document is None or document[0] not in ALLOWED_DOCUMENTS[role]:
+        if document is None:
+            raise CannotCheck(f"{source['file_name']} was deleted.")
+        if document[1] not in ALLOWED_DOCUMENTS[role]:
             raise CannotCheck(f"You cannot open {source['file_name']} anymore.")
         same_piece = conn.execute(
             "SELECT 1 FROM chunks WHERE document_id = %s AND content_hash = %s",
-            (source["document_id"], source["source_hash"]),
+            (document[0], source["source_hash"]),
         ).fetchone()
     if same_piece:
         return ""
-    return f"{source['file_name']} was updated to version {document[1]}."
+    return f"{source['file_name']} was updated to version {document[2]}."
 
 
 def find_database_change(source: dict) -> tuple[str, dict]:

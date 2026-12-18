@@ -2,14 +2,8 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { callBackend, getUser } from "@/lib/session";
 import Header from "../header";
+import DocumentRow, { type CompanyDocument } from "./document-row";
 import UploadForm from "./upload-form";
-
-type CompanyDocument = {
-  id: number;
-  file_name: string;
-  version: number;
-  access_role: "employee" | "admin";
-};
 
 async function Documents() {
   const user = await getUser();
@@ -37,18 +31,7 @@ async function Documents() {
         ) : (
           <ul className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
             {documents.map((document) => (
-              <li
-                key={document.id}
-                className="flex justify-between gap-4 px-4 py-3"
-              >
-                <span className="min-w-0 break-words text-slate-900">
-                  {document.file_name}
-                </span>
-                <span className="shrink-0 text-sm text-slate-600">
-                  Version {document.version},{" "}
-                  {document.access_role === "admin" ? "admins only" : "everyone"}
-                </span>
-              </li>
+              <DocumentRow key={document.id} document={document} />
             ))}
           </ul>
         )}

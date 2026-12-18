@@ -162,3 +162,69 @@ export async function removeAnswer(answerId: number) {
   await callBackend(`/answers/${Number(answerId)}`, { method: "DELETE" });
   revalidatePath("/answers");
 }
+
+export type RowState = { message: string; error: string };
+
+async function adminRequest(path: string, init: RequestInit) {
+  let res: Response;
+  try {
+    res = await callBackend(path, init);
+  } catch (error) {
+    unstable_rethrow(error); // let the redirect to the login page work
+    return { data: null, error: NOT_RUNNING };
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) {
+    const canShow = [400, 403, 404, 503].includes(res.status);
+    return { data: null, error: (canShow && data?.detail) || UNKNOWN_ERROR };
+  }
+  revalidatePath("/documents");
+  return { data, error: "" };
+}
+
+export async function changeAccess(
+  documentId: number,
+  formData: FormData,
+): Promise<RowState> {
+  const accessRole = String(formData.get("access_role"));
+  const { data, error } = await adminRequest(
+    `/admin/documents/${Number(documentId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ access_role: accessRole }),
+    },
+  );
+  if (error) return { message: "", error };
+  const who = data.access_role === "admin" ? "admins only" : "everyone";
+  return { message: `${data.file_name} is now for ${who}.`, error: "" };
+}
+
+export async function replaceFile(
+  documentId: number,
+  formData: FormData,
+): Promise<RowState> {
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { message: "", error: "Please choose a PDF file." };
+  }
+  const body = new FormData();
+  body.set("file", file, file.name);
+  const { data, error } = await adminRequest(
+    `/admin/documents/${Number(documentId)}/file`,
+    { method: "PUT", body },
+  );
+  if (error) return { message: "", error };
+  const messages: Record<string, string> = {
+    updated: "was updated to a new version.",
+    "no change": "did not change. It is the same file.",
+  };
+  return { message: `${data.file_name} ${messages[data.result]}`, error: "" };
+}
+
+export async function deleteDocument(documentId: number): Promise<RowState> {
+  const { error } = await adminRequest(`/admin/documents/${Number(documentId)}`, {
+    method: "DELETE",
+  });
+  return { message: "", error };
+}
