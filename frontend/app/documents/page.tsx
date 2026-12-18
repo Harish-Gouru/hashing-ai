@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { callBackend, getUser } from "@/lib/session";
-import Header from "../header";
+import AppShell from "../app-shell";
 import DocumentRow, { type CompanyDocument } from "./document-row";
 import UploadForm from "./upload-form";
 
@@ -14,8 +14,7 @@ async function Documents() {
   const documents: CompanyDocument[] = await res.json();
 
   return (
-    <>
-      <Header user={user} />
+    <AppShell user={user}>
       <main className="mx-auto max-w-2xl px-6 py-10">
         <h1 className="text-2xl font-semibold text-slate-900">Documents</h1>
         <p className="mt-1 text-slate-600">
@@ -36,7 +35,7 @@ async function Documents() {
           </ul>
         )}
       </main>
-    </>
+    </AppShell>
   );
 }
 

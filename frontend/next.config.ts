@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   watchOptions: { pollIntervalMs: 1000 },
   // Uploaded PDFs can be up to 5 MB. The default limit is 1 MB.
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
+  // The small Next.js button (only while developing) must not cover the sidebar.
+  devIndicators: { position: "bottom-right" },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

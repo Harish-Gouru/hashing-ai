@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { User } from "@/lib/backend";
 import { callBackend, getUser } from "@/lib/session";
 import AskForm from "./ask-form";
-import Header from "./header";
+import AppShell from "./app-shell";
 
 async function UserList() {
   const res = await callBackend("/admin/users");
@@ -27,8 +27,7 @@ async function UserList() {
 async function Dashboard() {
   const user = await getUser();
   return (
-    <>
-      <Header user={user} />
+    <AppShell user={user}>
       <main className="mx-auto max-w-2xl px-6 py-10">
         <h1 className="text-2xl font-semibold text-slate-900">
           Welcome, {user.name}
@@ -39,7 +38,7 @@ async function Dashboard() {
         <AskForm />
         {user.role === "admin" && <UserList />}
       </main>
-    </>
+    </AppShell>
   );
 }
 

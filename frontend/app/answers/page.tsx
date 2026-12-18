@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { callBackend, getUser } from "@/lib/session";
 import { markAsSeen, removeAnswer } from "../actions";
-import Header from "../header";
+import AppShell from "../app-shell";
 import CheckButton from "./check-button";
 
 type SavedAnswer = {
@@ -89,8 +89,7 @@ async function Answers() {
   const answers: SavedAnswer[] = await res.json();
 
   return (
-    <>
-      <Header user={user} />
+    <AppShell user={user}>
       <main className="mx-auto max-w-2xl px-6 py-10">
         <h1 className="text-2xl font-semibold text-slate-900">My answers</h1>
         <p className="mt-1 text-slate-600">
@@ -112,7 +111,7 @@ async function Answers() {
           </>
         )}
       </main>
-    </>
+    </AppShell>
   );
 }
 
