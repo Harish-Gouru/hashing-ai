@@ -1,4 +1,7 @@
 """Check and run the SQL that the AI writes. It can only read company tables."""
+import hashlib
+import json
+
 import psycopg
 import sqlglot
 from sqlglot import exp
@@ -86,3 +89,9 @@ def table_as_text(result: dict) -> str:
     if result["more_rows"]:
         lines.append(f"(only the first {MAX_ROWS} rows are shown)")
     return "\n".join(lines)
+
+
+def hash_result(result: dict) -> str:
+    """The fingerprint of a query result. The order of the rows does not matter."""
+    data = json.dumps([sorted(result["rows"]), result["more_rows"]])
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()

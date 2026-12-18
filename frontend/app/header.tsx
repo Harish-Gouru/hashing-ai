@@ -9,6 +9,17 @@ export default function Header({ user }: { user: User }) {
         <Link href="/" className="text-lg font-semibold text-slate-900">
           Hashing.AI
         </Link>
+        <Link
+          href="/answers"
+          className="text-sm text-slate-700 hover:text-slate-900 hover:underline"
+        >
+          My answers
+          {!!user.changed_answers && (
+            <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">
+              {user.changed_answers} changed
+            </span>
+          )}
+        </Link>
         {user.role === "admin" && (
           <Link
             href="/documents"

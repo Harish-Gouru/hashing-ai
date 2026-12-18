@@ -1,6 +1,12 @@
 """Answer one question: choose the place, find the facts, write the answer."""
 from ai import AIError, ModelAnswer, make_plan, write_answer
-from company_data import TABLES_FOR_AI, QueryError, run_query, table_as_text
+from company_data import (
+    TABLES_FOR_AI,
+    QueryError,
+    hash_result,
+    run_query,
+    table_as_text,
+)
 from documents import search_documents
 
 NOT_FOUND = "I could not find this in the data you can access."
@@ -29,6 +35,9 @@ def answer_from_documents(question: str, role: str) -> dict:
                 "file_name": source["file_name"],
                 "page_number": source["page_number"],
                 "content": source["content"],
+                "document_id": source["document_id"],
+                "chunk_id": source["id"],
+                "source_hash": source["content_hash"],
             }
             for source in found
         ],
@@ -49,9 +58,13 @@ def answer_from_database(question: str, query: str) -> dict:
             raise AIError(
                 "I could not read this from the database. Try other words."
             ) from second_error
+    return answer_from_result(question, result)
+
+
+def answer_from_result(question: str, result: dict) -> dict:
     text = f"Query: {result['sql']}\nResult:\n{table_as_text(result)}"
     answer = write_answer(question, [("company database", text)])
-    return build_reply(answer, [{"type": "database", **result}])
+    return build_reply(answer, [{"type": "database", "source_hash": hash_result(result), **result}])
 
 
 def build_reply(result: ModelAnswer, sources: list[dict]) -> dict:

@@ -3,7 +3,7 @@ from pathlib import PurePosixPath
 from typing import Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, UploadFile
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
@@ -11,12 +11,22 @@ from ai import AIError
 from auth import check_login, create_token, get_current_user, require_admin
 from db import create_tables, get_connection
 from documents import DocumentError, list_documents, save_document
+from living_answers import (
+    check_answers,
+    count_changed,
+    delete_answer,
+    list_answers,
+    mark_as_seen,
+    save_answer,
+    start_checker,
+)
 from questions import answer_question
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     create_tables()
+    start_checker()
     yield
 
 
@@ -56,7 +66,7 @@ def login(data: LoginRequest):
 
 @app.get("/me")
 def me(user: dict = Depends(get_current_user)):
-    return user
+    return {**user, "changed_answers": count_changed(user["id"])}
 
 
 @app.get("/admin/users")
@@ -75,6 +85,7 @@ def get_documents(admin: dict = Depends(require_admin)):
 @app.post("/admin/documents")
 def upload_document(
     file: UploadFile,
+    background: BackgroundTasks,
     access_role: Literal["employee", "admin"] = Form(),
     admin: dict = Depends(require_admin),
 ):
@@ -90,12 +101,40 @@ def upload_document(
         raise HTTPException(status_code=400, detail=str(error))
     except AIError as error:
         raise HTTPException(status_code=503, detail=str(error))
+    # After the reply is sent, check the answers that used this file.
+    background.add_task(check_answers, file_name=file_name)
     return {"file_name": file_name, "result": result}
 
 
 @app.post("/ask")
 def ask(data: AskRequest, user: dict = Depends(get_current_user)):
     try:
-        return answer_question(data.question, user["role"])
+        reply = answer_question(data.question, user["role"])
     except AIError as error:
         raise HTTPException(status_code=503, detail=str(error))
+    if reply["found"]:
+        save_answer(user["id"], data.question, reply)
+    return reply
+
+
+@app.get("/answers")
+def my_answers(user: dict = Depends(get_current_user)):
+    return list_answers(user["id"])
+
+
+@app.post("/answers/check")
+def check_my_answers(user: dict = Depends(get_current_user)):
+    check_answers(user_id=user["id"])
+    return {"status": "ok"}
+
+
+@app.post("/answers/{answer_id}/seen")
+def answer_seen(answer_id: int, user: dict = Depends(get_current_user)):
+    mark_as_seen(user["id"], answer_id)
+    return {"status": "ok"}
+
+
+@app.delete("/answers/{answer_id}")
+def remove_answer(answer_id: int, user: dict = Depends(get_current_user)):
+    delete_answer(user["id"], answer_id)
+    return {"status": "ok"}

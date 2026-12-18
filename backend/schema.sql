@@ -57,3 +57,17 @@ CREATE TABLE IF NOT EXISTS notifications (
     is_read BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Living Answers: remember the document behind each answer.
+ALTER TABLE answer_sources
+    ADD COLUMN IF NOT EXISTS document_id INT REFERENCES documents(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS file_name TEXT,
+    ADD COLUMN IF NOT EXISTS page_number INT;
+
+CREATE INDEX IF NOT EXISTS answers_user_id ON answers (user_id);
+CREATE INDEX IF NOT EXISTS answer_sources_answer_id ON answer_sources (answer_id);
+CREATE INDEX IF NOT EXISTS answer_sources_document_id ON answer_sources (document_id);
+CREATE INDEX IF NOT EXISTS notifications_answer_id ON notifications (answer_id);
+
+-- The state of the sources at the last failed check, so the AI is not asked twice.
+ALTER TABLE answers ADD COLUMN IF NOT EXISTS failed_state TEXT;

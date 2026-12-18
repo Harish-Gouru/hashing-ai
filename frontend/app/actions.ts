@@ -137,3 +137,28 @@ export async function uploadDocument(
   };
   return { message: `${data.file_name} ${messages[data.result]}`, error: "" };
 }
+
+export type CheckState = { message: string; error: string };
+
+export async function checkAnswers(): Promise<CheckState> {
+  let res: Response;
+  try {
+    res = await callBackend("/answers/check", { method: "POST" });
+  } catch (error) {
+    unstable_rethrow(error); // let the redirect to the login page work
+    return { message: "", error: NOT_RUNNING };
+  }
+  if (!res.ok) return { message: "", error: UNKNOWN_ERROR };
+  revalidatePath("/answers");
+  return { message: "All answers were checked.", error: "" };
+}
+
+export async function markAsSeen(answerId: number) {
+  await callBackend(`/answers/${Number(answerId)}/seen`, { method: "POST" });
+  revalidatePath("/answers");
+}
+
+export async function removeAnswer(answerId: number) {
+  await callBackend(`/answers/${Number(answerId)}`, { method: "DELETE" });
+  revalidatePath("/answers");
+}

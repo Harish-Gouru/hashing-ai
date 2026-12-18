@@ -8,4 +8,5 @@ export type User = {
   name: string;
   email: string;
   role: "employee" | "admin";
+  changed_answers?: number;
 };

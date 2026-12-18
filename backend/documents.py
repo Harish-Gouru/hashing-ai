@@ -127,7 +127,8 @@ def search_documents(question: str, role: str, limit: int = 4) -> list[dict]:
     with get_connection() as conn:
         return conn.cursor(row_factory=dict_row).execute(
             """
-            SELECT chunks.id, documents.file_name, chunks.page_number, chunks.content
+            SELECT chunks.id, chunks.document_id, documents.file_name,
+                   chunks.page_number, chunks.content, chunks.content_hash
             FROM chunks
             JOIN documents ON documents.id = chunks.document_id
             WHERE documents.access_role = ANY(%s)
