@@ -29,13 +29,23 @@ function isWakingUp(res: Response) {
  * A request is sent again only if the backend never got it.
  */
 export async function fetchBackend(path: string, init: RequestInit = {}) {
-  const giveUpAt = Date.now() + WAKE_UP_SECONDS * 1000;
+  // The time is read only after the first try. Next.js does not allow reading
+  // the time before a page has asked for live data, and most of the time the
+  // first try works, so the time is not needed at all.
+  let giveUpAt: number | null = null;
   while (true) {
+    let res: Response | null = null;
+    let failure: unknown = null;
     try {
-      const res = await fetch(`${BACKEND_URL}${path}`, { ...init, cache: "no-store" });
-      if (!isWakingUp(res) || Date.now() > giveUpAt) return res;
+      res = await fetch(`${BACKEND_URL}${path}`, { ...init, cache: "no-store" });
     } catch (error) {
-      if (Date.now() > giveUpAt) throw error;
+      failure = error;
+    }
+    if (res && !isWakingUp(res)) return res;
+    giveUpAt ??= Date.now() + WAKE_UP_SECONDS * 1000;
+    if (Date.now() > giveUpAt) {
+      if (res) return res;
+      throw failure;
     }
     await new Promise((resolve) => setTimeout(resolve, 3000));
   }
