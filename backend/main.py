@@ -91,7 +91,9 @@ def health():
         with get_connection() as conn:
             conn.execute("SELECT 1")
         database = "ok"
-    except psycopg.Error:
+    except psycopg.Error as error:
+        # Shows the reason in the server logs. The message has no password.
+        print(f"Health check: database error: {error}", flush=True)
         database = "error"
     return {"status": "ok", "database": database}
 
