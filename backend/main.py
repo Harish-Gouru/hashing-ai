@@ -7,6 +7,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Uplo
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
+import chats
 from ai import AIError
 from auth import check_login, create_token, get_current_user, require_admin
 from db import create_tables, get_connection
@@ -55,6 +56,15 @@ class AccessRequest(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
+    chat_id: int | None = None
+
+
+class TitleRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+
+
+class FeedbackRequest(BaseModel):
+    value: Literal[-1, 0, 1]
 
 
 @app.get("/health")
@@ -177,15 +187,87 @@ def save_pdf(file_name: str, data: bytes, access_role: str) -> str:
         raise HTTPException(status_code=503, detail=str(error))
 
 
-@app.post("/ask")
+@app.get("/chats")
+def get_chats(search: str = "", user: dict = Depends(get_current_user)):
+    return chats.list_chats(user["id"], search)
+
+
+@app.post("/chats/ask")
 def ask(data: AskRequest, user: dict = Depends(get_current_user)):
+    history = []
+    if data.chat_id is not None:
+        if chats.find_chat(data.chat_id, user["id"]) is None:
+            raise HTTPException(status_code=404, detail="This chat does not exist.")
+        history = chats.get_history(data.chat_id)
     try:
-        reply = answer_question(data.question, user["role"])
+        reply = answer_question(data.question, user["role"], history)
     except AIError as error:
         raise HTTPException(status_code=503, detail=str(error))
+    answer_id = None
     if reply["found"]:
-        save_answer(user["id"], data.question, reply)
-    return reply
+        answer_id = save_answer(user["id"], reply["question"], reply)
+    # A new chat is made only after the first answer works.
+    chat_id = data.chat_id or chats.create_chat(user["id"], data.question)
+    chats.add_message(chat_id, data.question, reply, answer_id)
+    return {"chat_id": chat_id}
+
+
+@app.get("/chats/{chat_id}")
+def get_chat(chat_id: int, user: dict = Depends(get_current_user)):
+    chat = chats.find_chat(chat_id, user["id"])
+    if chat is None:
+        raise HTTPException(status_code=404, detail="This chat does not exist.")
+    return {**chat, "messages": chats.get_messages(chat_id, user["role"])}
+
+
+@app.patch("/chats/{chat_id}")
+def rename_chat(chat_id: int, data: TitleRequest, user: dict = Depends(get_current_user)):
+    if not chats.rename_chat(chat_id, user["id"], data.title):
+        raise HTTPException(status_code=404, detail="This chat does not exist.")
+    return {"status": "ok"}
+
+
+@app.delete("/chats/{chat_id}")
+def delete_chat(chat_id: int, user: dict = Depends(get_current_user)):
+    if not chats.delete_chat(chat_id, user["id"]):
+        raise HTTPException(status_code=404, detail="This chat does not exist.")
+    return {"status": "ok"}
+
+
+@app.post("/chats/{chat_id}/share")
+def share_chat(chat_id: int, user: dict = Depends(get_current_user)):
+    token = chats.share_chat(chat_id, user["id"])
+    if token is None:
+        raise HTTPException(status_code=404, detail="This chat does not exist.")
+    return {"share_token": token}
+
+
+@app.delete("/chats/{chat_id}/share")
+def stop_sharing(chat_id: int, user: dict = Depends(get_current_user)):
+    if not chats.stop_sharing(chat_id, user["id"]):
+        raise HTTPException(status_code=404, detail="This chat does not exist.")
+    return {"status": "ok"}
+
+
+@app.get("/shared/{token}")
+def get_shared_chat(token: str, user: dict = Depends(get_current_user)):
+    """Any logged-in person with the link can read it, but not the hidden parts."""
+    chat = chats.find_shared_chat(token)
+    if chat is None:
+        raise HTTPException(status_code=404, detail="This link does not work anymore.")
+    messages = chats.get_messages(chat["id"], user["role"])
+    for message in messages:
+        message.update(feedback=None, answer_status=None)
+    return {"title": chat["title"], "owner_name": chat["owner_name"], "messages": messages}
+
+
+@app.put("/messages/{message_id}/feedback")
+def message_feedback(
+    message_id: int, data: FeedbackRequest, user: dict = Depends(get_current_user)
+):
+    if not chats.set_feedback(message_id, user["id"], data.value):
+        raise HTTPException(status_code=404, detail="This message does not exist.")
+    return {"status": "ok"}
 
 
 @app.get("/answers")

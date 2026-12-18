@@ -1,42 +1,28 @@
 import { Suspense } from "react";
-import type { User } from "@/lib/backend";
-import { callBackend, getUser } from "@/lib/session";
-import AskForm from "./ask-form";
+import { getUser } from "@/lib/session";
 import AppShell from "./app-shell";
+import ChatInput from "./chat/chat-input";
 
-async function UserList() {
-  const res = await callBackend("/admin/users");
-  if (!res.ok) return null;
-  const users: User[] = await res.json();
-  return (
-    <section className="mt-10">
-      <h2 className="text-lg font-semibold text-slate-900">All users</h2>
-      <p className="text-sm text-slate-600">Only admins can see this list.</p>
-      <ul className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
-        {users.map((user) => (
-          <li key={user.id} className="flex justify-between gap-4 px-4 py-3">
-            <span className="text-slate-900">{user.name}</span>
-            <span className="text-slate-600">{user.role}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
+const SUGGESTIONS = [
+  "How many annual leave days do I get?",
+  "What is the hotel limit per night in a metro city?",
+  "How many projects are active?",
+  "What were the total sales in October 2026?",
+];
 
-async function Dashboard() {
+async function NewChat() {
   const user = await getUser();
+  const firstName = user.name.split(" ")[0];
   return (
     <AppShell user={user}>
-      <main className="mx-auto max-w-2xl px-6 py-10">
-        <h1 className="text-2xl font-semibold text-slate-900">
-          Welcome, {user.name}
+      <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-3xl flex-col justify-center px-6 py-10 md:min-h-screen">
+        <h1 className="text-center text-3xl font-semibold text-slate-900">
+          How can I help you, {firstName}?
         </h1>
-        <p className="mt-1 text-slate-600">
-          {user.email} ({user.role})
+        <p className="mb-8 mt-2 text-center text-slate-600">
+          Ask about company documents or data. Every answer shows its source.
         </p>
-        <AskForm />
-        {user.role === "admin" && <UserList />}
+        <ChatInput chatId={null} suggestions={SUGGESTIONS} />
       </main>
     </AppShell>
   );
@@ -44,10 +30,8 @@ async function Dashboard() {
 
 export default function Home() {
   return (
-    <div className="min-h-screen bg-slate-100">
-      <Suspense fallback={<p className="p-6 text-slate-600">Loading...</p>}>
-        <Dashboard />
-      </Suspense>
-    </div>
+    <Suspense fallback={<p className="p-6 text-slate-600">Loading...</p>}>
+      <NewChat />
+    </Suspense>
   );
 }

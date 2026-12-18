@@ -36,7 +36,7 @@ class CannotCheck(Exception):
 # ---------- Save and read ----------
 
 
-def save_answer(user_id: int, question: str, reply: dict) -> None:
+def save_answer(user_id: int, question: str, reply: dict) -> int:
     question = " ".join(question.split())
     with get_connection() as conn:
         # The same question again replaces the old answer.
@@ -52,6 +52,7 @@ def save_answer(user_id: int, question: str, reply: dict) -> None:
             (user_id, question, reply["answer"]),
         ).fetchone()[0]
         save_sources(conn, answer_id, reply["sources"])
+    return answer_id
 
 
 def save_sources(conn, answer_id: int, sources: list[dict]) -> None:

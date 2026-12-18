@@ -1,17 +1,32 @@
+import { cookies } from "next/headers";
 import type { User } from "@/lib/backend";
-import Sidebar from "./sidebar";
+import { callBackend } from "@/lib/session";
+import type { ChatSummary } from "./chat/types";
+import Sidebar, { MAX_WIDTH, MIN_WIDTH } from "./sidebar";
 
 /** The sidebar on the left and the page on the right. */
-export default function AppShell({
+export default async function AppShell({
   user,
   children,
 }: {
   user: User;
   children: React.ReactNode;
 }) {
+  const [res, cookieStore] = await Promise.all([callBackend("/chats"), cookies()]);
+  const chats: ChatSummary[] = res.ok ? await res.json() : [];
+  // The sidebar size is saved in cookies, so the page opens the same way.
+  const savedWidth = Number(cookieStore.get("sidebar_width")?.value) || 260;
+  const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, savedWidth));
+  const collapsed = cookieStore.get("sidebar_collapsed")?.value === "1";
+
   return (
     <div className="min-h-screen bg-slate-100 md:flex">
-      <Sidebar user={user} />
+      <Sidebar
+        user={user}
+        chats={chats}
+        startCollapsed={collapsed}
+        startWidth={width}
+      />
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );

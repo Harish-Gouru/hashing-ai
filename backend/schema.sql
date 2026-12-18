@@ -71,3 +71,28 @@ CREATE INDEX IF NOT EXISTS notifications_answer_id ON notifications (answer_id);
 
 -- The state of the sources at the last failed check, so the AI is not asked twice.
 ALTER TABLE answers ADD COLUMN IF NOT EXISTS failed_state TEXT;
+
+-- Chats: each chat has many messages, like Claude.
+CREATE TABLE IF NOT EXISTS chats (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    share_token TEXT UNIQUE, -- NULL means the chat is not shared
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id SERIAL PRIMARY KEY,
+    chat_id INT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    found BOOLEAN NOT NULL,
+    sources JSONB NOT NULL DEFAULT '[]',
+    answer_id INT REFERENCES answers(id) ON DELETE SET NULL,
+    feedback SMALLINT CHECK (feedback IN (-1, 1)),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS chats_user_id ON chats (user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS messages_chat_id ON messages (chat_id);

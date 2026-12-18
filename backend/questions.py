@@ -1,5 +1,5 @@
 """Answer one question: choose the place, find the facts, write the answer."""
-from ai import AIError, ModelAnswer, make_plan, write_answer
+from ai import AIError, ModelAnswer, make_plan, rewrite_question, write_answer
 from company_data import (
     TABLES_FOR_AI,
     QueryError,
@@ -12,11 +12,19 @@ from documents import search_documents
 NOT_FOUND = "I could not find this in the data you can access."
 
 
-def answer_question(question: str, role: str) -> dict:
+def answer_question(
+    question: str, role: str, history: list[tuple[str, str]] | None = None
+) -> dict:
+    """history holds earlier questions and answers of the same chat."""
+    if history:
+        question = rewrite_question(question, history)
     plan = make_plan(question, TABLES_FOR_AI)
     if plan.place == "database":
-        return answer_from_database(question, plan.sql)
-    return answer_from_documents(question, role)
+        reply = answer_from_database(question, plan.sql)
+    else:
+        reply = answer_from_documents(question, role)
+    # The full question is saved, so Living Answers can check it again later.
+    return {**reply, "question": question}
 
 
 def answer_from_documents(question: str, role: str) -> dict:

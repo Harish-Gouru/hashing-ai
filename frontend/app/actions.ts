@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { BACKEND_URL, COOKIE_NAME } from "@/lib/backend";
 import { callBackend } from "@/lib/session";
+import type { ChatSummary } from "./chat/types";
 
 export type LoginState = { email: string; error: string };
 
@@ -52,55 +53,101 @@ export async function logout() {
 const NOT_RUNNING = "The backend is not running. Try again in a moment.";
 const UNKNOWN_ERROR = "Something went wrong. Please try again.";
 
-export type Source =
-  | {
-      type: "document";
-      file_name: string;
-      page_number: number;
-      content: string;
-    }
-  | {
-      type: "database";
-      sql: string;
-      columns: string[];
-      rows: string[][];
-      more_rows: boolean;
-    };
-
-export type AskState = {
-  question: string;
-  answer: string;
-  sources: Source[];
-  error: string;
-};
-
-export async function ask(
-  _previous: AskState,
-  formData: FormData,
-): Promise<AskState> {
-  const question = String(formData.get("question") ?? "").trim();
-  const empty = { question, answer: "", sources: [] };
+/** Call the backend and return its JSON, or a message that is safe to show. */
+async function sendJson(path: string, init: RequestInit = {}) {
   let res: Response;
   try {
-    res = await callBackend("/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
-    });
+    res = await callBackend(path, init);
   } catch (error) {
     unstable_rethrow(error); // let the redirect to the login page work
-    return { ...empty, error: NOT_RUNNING };
-  }
-
-  if (res.status === 422) {
-    return { ...empty, error: "Write a question with 3 to 500 characters." };
+    return { data: null, error: NOT_RUNNING, status: 0 };
   }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) {
-    const message = res.status === 503 ? data?.detail : null;
-    return { ...empty, error: message ?? UNKNOWN_ERROR };
+    const canShow = [400, 403, 404, 409, 503].includes(res.status);
+    return {
+      data: null,
+      error: (canShow && data?.detail) || UNKNOWN_ERROR,
+      status: res.status,
+    };
   }
-  return { question, answer: data.answer, sources: data.sources, error: "" };
+  return { data, error: "", status: res.status };
+}
+
+function jsonBody(body: unknown): RequestInit {
+  return {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+export type SendState = { question: string; error: string };
+
+export async function sendMessage(
+  chatId: number | null,
+  _previous: SendState,
+  formData: FormData,
+): Promise<SendState> {
+  const question = String(formData.get("question") ?? "").trim();
+  const { data, error, status } = await sendJson("/chats/ask", {
+    method: "POST",
+    ...jsonBody({ question, chat_id: chatId }),
+  });
+  if (status === 422) {
+    return { question, error: "Write a question with 3 to 500 characters." };
+  }
+  if (error) return { question, error };
+  revalidatePath("/", "layout"); // update the chat and the recent chats
+  if (chatId === null) redirect(`/chat/${Number(data.chat_id)}`);
+  return { question: "", error: "" };
+}
+
+export async function searchChats(search: string): Promise<ChatSummary[]> {
+  const params = new URLSearchParams({ search: search.slice(0, 100) });
+  const { data } = await sendJson(`/chats?${params}`);
+  return data ?? [];
+}
+
+export async function renameChat(chatId: number, formData: FormData) {
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) return { error: "Please write a name." };
+  const { error } = await sendJson(`/chats/${Number(chatId)}`, {
+    method: "PATCH",
+    ...jsonBody({ title: title.slice(0, 100) }),
+  });
+  if (!error) revalidatePath("/", "layout");
+  return { error };
+}
+
+export async function deleteChat(chatId: number) {
+  const { error } = await sendJson(`/chats/${Number(chatId)}`, {
+    method: "DELETE",
+  });
+  if (error) return { error };
+  revalidatePath("/", "layout");
+  redirect("/");
+}
+
+export async function shareChat(chatId: number) {
+  const { data, error } = await sendJson(`/chats/${Number(chatId)}/share`, {
+    method: "POST",
+  });
+  return { token: (data?.share_token as string | undefined) ?? null, error };
+}
+
+export async function stopSharing(chatId: number) {
+  const { error } = await sendJson(`/chats/${Number(chatId)}/share`, {
+    method: "DELETE",
+  });
+  return { error };
+}
+
+export async function setFeedback(messageId: number, value: -1 | 0 | 1) {
+  const { error } = await sendJson(`/messages/${Number(messageId)}/feedback`, {
+    method: "PUT",
+    ...jsonBody({ value }),
+  });
+  return { error };
 }
 
 export type UploadState = { message: string; error: string };
