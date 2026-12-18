@@ -1,6 +1,27 @@
 import type { Source } from "./types";
 
 export default function SourceDetails({ source }: { source: Source }) {
+  if (source.type === "web") {
+    // Only open real web links, never other kinds of links.
+    const safe = /^https?:\/\//.test(source.url);
+    return (
+      <p className="mt-2 text-sm text-slate-700">
+        Web:{" "}
+        {safe ? (
+          <a
+            href={source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-800 underline hover:text-blue-950"
+          >
+            {source.title}
+          </a>
+        ) : (
+          source.title
+        )}
+      </p>
+    );
+  }
   if (source.type === "document") {
     return (
       <details className="mt-3 text-sm text-slate-700">

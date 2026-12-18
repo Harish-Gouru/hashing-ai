@@ -96,9 +96,11 @@ export async function sendMessage(
   formData: FormData,
 ): Promise<SendState> {
   const question = String(formData.get("question") ?? "").trim();
+  const chosen = String(formData.get("mode") ?? "auto");
+  const mode = ["auto", "company", "general"].includes(chosen) ? chosen : "auto";
   const { data, error, status } = await sendJson("/chats/ask", {
     method: "POST",
-    ...jsonBody({ question, chat_id: chatId }),
+    ...jsonBody({ question, chat_id: chatId, mode }),
   });
   if (status === 422) {
     return { question, error: "Write a question with 3 to 500 characters." };

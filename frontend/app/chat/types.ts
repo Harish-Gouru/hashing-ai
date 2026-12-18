@@ -11,13 +11,22 @@ export type Source =
       columns: string[];
       rows: string[][];
       more_rows: boolean;
+    }
+  | {
+      type: "web";
+      title: string;
+      url: string;
     };
+
+/** Where an answer came from. */
+export type AnswerKind = "company" | "general" | "web";
 
 export type ChatMessage = {
   id: number;
   question: string;
   answer: string;
   found: boolean;
+  kind: AnswerKind;
   sources: Source[];
   feedback: number | null;
   answer_status: "still_true" | "changed" | "cannot_check" | null;

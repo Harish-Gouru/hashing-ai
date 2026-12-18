@@ -9,6 +9,7 @@ from db import get_connection
 
 DAILY_QUESTION_LIMIT = int(os.environ.get("DAILY_QUESTION_LIMIT", "30"))
 DAILY_UPLOAD_LIMIT = int(os.environ.get("DAILY_UPLOAD_LIMIT", "20"))
+DAILY_WEB_LIMIT = int(os.environ.get("DAILY_WEB_LIMIT", "10"))
 LOGIN_TRIES_PER_MINUTE = 5
 CHECKS_PER_10_MINUTES = 5
 
@@ -77,4 +78,14 @@ def limit_checks(user_id: int) -> None:
         CHECKS_PER_10_MINUTES,
         10 * 60,
         "You checked many times just now. Please wait a few minutes.",
+    )
+
+
+def limit_web_searches(user_id: int) -> None:
+    use_limit(
+        f"web:{user_id}",
+        DAILY_WEB_LIMIT,
+        DAY,
+        f"You used all {DAILY_WEB_LIMIT} web searches for the last 24 hours, "
+        "so this answer is from general knowledge and may be out of date.",
     )

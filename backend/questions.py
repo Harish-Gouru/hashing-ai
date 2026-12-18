@@ -1,5 +1,23 @@
-"""Answer one question: choose the place, find the facts, write the answer."""
-from ai import AIError, ModelAnswer, make_plan, rewrite_question, write_answer
+"""Answer one question: choose the place, find the facts, write the answer.
+
+There are 3 kinds of answers:
+- "company": from company documents or the database, with sources.
+  Only these are saved as Living Answers.
+- "general": from the AI's general knowledge. It never sees company data.
+- "web": from a Google Search, with links to the web pages.
+"""
+from typing import Literal
+
+from ai import (
+    AIError,
+    ModelAnswer,
+    TextAnswer,
+    make_plan,
+    rewrite_question,
+    write_answer,
+    write_general_answer,
+    write_web_answer,
+)
 from company_data import (
     TABLES_FOR_AI,
     QueryError,
@@ -8,23 +26,82 @@ from company_data import (
     table_as_text,
 )
 from documents import search_documents
+from limits import LimitReached, limit_web_searches
 
 NOT_FOUND = "I could not find this in the data you can access."
+WEB_NOT_AVAILABLE = (
+    "Web search is not available right now, so this answer is from general "
+    "knowledge and may be out of date.\n\n"
+)
+
+Mode = Literal["auto", "company", "general"]
 
 
 def answer_question(
-    question: str, role: str, history: list[tuple[str, str]] | None = None
+    question: str,
+    role: str,
+    history: list[tuple[str, str]] | None = None,
+    mode: Mode = "company",
+    user_id: int | None = None,
 ) -> dict:
-    """history holds earlier questions and answers of the same chat."""
+    """history holds earlier questions and answers of the same chat.
+
+    mode "company" uses only company data, "general" never uses company data,
+    and "auto" lets the AI choose.
+    """
     if history:
         question = rewrite_question(question, history)
     plan = make_plan(question, TABLES_FOR_AI)
-    if plan.place == "database":
+    place = plan.place
+    if mode == "company" and place in ("general", "web"):
+        place = "documents"
+    if mode == "general" and place in ("documents", "database"):
+        place = "general"
+
+    if place == "database":
         reply = answer_from_database(question, plan.sql)
-    else:
+    elif place == "documents":
         reply = answer_from_documents(question, role)
+        if mode == "auto" and not reply["found"]:
+            # Not in company data: answer from general knowledge, clearly labelled.
+            reply = answer_general(question)
+    elif place == "web":
+        reply = answer_web(question, user_id)
+    else:
+        reply = answer_general(question)
     # The full question is saved, so Living Answers can check it again later.
     return {**reply, "question": question}
+
+
+def answer_general(question: str, note: str = "") -> dict:
+    result = write_general_answer(question)
+    return text_reply("general", note + result.answer, [])
+
+
+def answer_web(question: str, user_id: int | None) -> dict:
+    if user_id is not None:
+        try:
+            limit_web_searches(user_id)
+        except LimitReached as error:
+            return answer_general(question, f"{error}\n\n")
+    try:
+        result = write_web_answer(question)
+    except AIError as error:
+        print(f"Web search failed, using general knowledge: {error}")
+        return answer_general(question, WEB_NOT_AVAILABLE)
+    if not result.sources:
+        # Google Search was not used, so this is not a web answer.
+        return text_reply("general", result.answer, [])
+    return web_reply(result)
+
+
+def web_reply(result: TextAnswer) -> dict:
+    sources = [{"type": "web", "title": title, "url": url} for title, url in result.sources]
+    return text_reply("web", result.answer, sources)
+
+
+def text_reply(kind: str, answer: str, sources: list[dict]) -> dict:
+    return {"found": True, "kind": kind, "answer": answer[:4000], "sources": sources}
 
 
 def answer_from_documents(question: str, role: str) -> dict:
@@ -82,10 +159,11 @@ def build_reply(result: ModelAnswer, sources: list[dict]) -> dict:
         return not_found()
     return {
         "found": True,
+        "kind": "company",
         "answer": result.answer,
         "sources": [sources[n - 1] for n in numbers],
     }
 
 
 def not_found() -> dict:
-    return {"found": False, "answer": NOT_FOUND, "sources": []}
+    return {"found": False, "kind": "company", "answer": NOT_FOUND, "sources": []}

@@ -75,6 +75,8 @@ class AccessRequest(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     chat_id: int | None = None
+    # auto: the AI chooses. company: only company data. general: never company data.
+    mode: Literal["auto", "company", "general"] = "auto"
 
 
 class TitleRequest(BaseModel):
@@ -225,11 +227,14 @@ def ask(data: AskRequest, user: dict = Depends(get_current_user)):
     # Count the question before the AI is called, so failed tries count too.
     limit_questions(user["id"])
     try:
-        reply = answer_question(data.question, user["role"], history)
+        reply = answer_question(
+            data.question, user["role"], history, data.mode, user["id"]
+        )
     except AIError as error:
         raise HTTPException(status_code=503, detail=str(error))
     answer_id = None
-    if reply["found"]:
+    # Only company answers have sources that can change, so only they are saved.
+    if reply["found"] and reply["kind"] == "company":
         answer_id = save_answer(user["id"], reply["question"], reply)
     # A new chat is made only after the first answer works.
     chat_id = data.chat_id or chats.create_chat(user["id"], data.question)

@@ -94,6 +94,9 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Where an answer came from: company data, general knowledge or the web.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'company';
+
 CREATE INDEX IF NOT EXISTS chats_user_id ON chats (user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS messages_chat_id ON messages (chat_id);
 

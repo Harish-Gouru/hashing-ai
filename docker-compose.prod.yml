@@ -32,6 +32,8 @@ services:
       CHECK_SECONDS: ${CHECK_SECONDS:-300}
       DAILY_QUESTION_LIMIT: ${DAILY_QUESTION_LIMIT:-30}
       DAILY_UPLOAD_LIMIT: ${DAILY_UPLOAD_LIMIT:-20}
+      DAILY_WEB_LIMIT: ${DAILY_WEB_LIMIT:-10}
+      GEMINI_WEB_MODEL: ${GEMINI_WEB_MODEL:-}
     # No "ports": only the frontend talks to the backend.
     depends_on:
       db:

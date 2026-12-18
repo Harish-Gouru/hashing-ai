@@ -7,7 +7,7 @@ const SUGGESTIONS = [
   "How many annual leave days do I get?",
   "What is the hotel limit per night in a metro city?",
   "How many projects are active?",
-  "What were the total sales in October 2026?",
+  "Explain RAG in simple words",
 ];
 
 async function NewChat() {
@@ -20,7 +20,8 @@ async function NewChat() {
           How can I help you, {firstName}?
         </h1>
         <p className="mb-8 mt-2 text-center text-slate-600">
-          Ask about company documents or data. Every answer shows its source.
+          Ask about company documents, data or anything else. Every answer shows
+          where it came from.
         </p>
         <ChatInput chatId={null} suggestions={SUGGESTIONS} />
       </main>

@@ -1,7 +1,16 @@
 import Link from "next/link";
 import MessageActions from "./message-actions";
 import SourceDetails from "./source-details";
-import type { ChatMessage } from "./types";
+import type { AnswerKind, ChatMessage } from "./types";
+
+const LABELS: Record<AnswerKind, { text: string; style: string }> = {
+  company: { text: "Company data", style: "bg-blue-100 text-blue-900" },
+  general: {
+    text: "General knowledge (not from company data)",
+    style: "bg-violet-100 text-violet-900",
+  },
+  web: { text: "Web search", style: "bg-emerald-100 text-emerald-900" },
+};
 
 export default function MessageItem({
   message,
@@ -25,6 +34,13 @@ export default function MessageItem({
           </p>
         ) : (
           <>
+            {message.found && (
+              <p
+                className={`mb-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${LABELS[message.kind ?? "company"].style}`}
+              >
+                {LABELS[message.kind ?? "company"].text}
+              </p>
+            )}
             <p className="whitespace-pre-wrap leading-7 text-slate-900">
               {message.answer}
             </p>

@@ -14,6 +14,7 @@ TITLE_SIZE = 60
 SOURCE_FIELDS = {
     "document": ["type", "file_name", "page_number", "content"],
     "database": ["type", "sql", "columns", "rows", "more_rows"],
+    "web": ["type", "title", "url"],
 }
 
 
@@ -59,14 +60,16 @@ def add_message(chat_id: int, question: str, reply: dict, answer_id: int | None)
         conn.execute("UPDATE chats SET updated_at = now() WHERE id = %s", (chat_id,))
         return conn.execute(
             """
-            INSERT INTO messages (chat_id, question, answer, found, sources, answer_id)
-            VALUES (%s, %s, %s, %s, %s, %s) RETURNING id
+            INSERT INTO messages
+                (chat_id, question, answer, found, kind, sources, answer_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
             """,
             (
                 chat_id,
                 question,
                 reply["answer"],
                 reply["found"],
+                reply.get("kind", "company"),
                 Jsonb(clean_sources(reply["sources"])),
                 answer_id,
             ),
@@ -106,7 +109,7 @@ def get_messages(chat_id: int, viewer_role: str) -> list[dict]:
         messages = cursor.execute(
             """
             SELECT messages.id, messages.question, messages.answer, messages.found,
-                   messages.sources, messages.feedback, answers.status AS answer_status
+                   messages.kind, messages.sources, messages.feedback, answers.status AS answer_status
             FROM messages
             LEFT JOIN answers ON answers.id = messages.answer_id
             WHERE chat_id = %s ORDER BY messages.id
